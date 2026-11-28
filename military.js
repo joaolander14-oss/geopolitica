@@ -332,6 +332,7 @@ const MIL = (function(){
     I_.log((captured?'🚩 ':'⚔️ ')+msg, 'battle', [aid, oldOwner||ctx.defOwner], !humanIn && !(captured && isP && (E_.PM[loc].f&1)));
     const rep = {loc, mode, a:aid, d:ctx.defOwner, att0:att, def0:ctx.defMap, att1:r.att, def1:r.def, rounds:r.rounds, captured, win, msg, turn:GG.turn, bonus:{dbonus:ctx.dbonus, amph:ctx.amph, firstA:ctx.firstA, firstD:ctx.firstD, ter:ctx.ter, cerco:ctx.cerco, sup:ctx.sup}};
     if (humanIn){ GG.reports = GG.reports || {}; [aid, ctx.defOwner, oldOwner].forEach(o => { if (o && GG.actors[o] && GG.actors[o].human>=0) GG.reports[o] = rep; }); }
+    noteB(loc, Object.values(attLost).reduce((s,v)=>s+v,0), Object.values(defLost).reduce((s,v)=>s+v,0), 'b', captured);
     I_.setAdjDirty();
     return {captured, win, attLost, defLost, msg, rep};
   }
@@ -445,7 +446,12 @@ const MIL = (function(){
     const lst = o => Object.entries(o).filter(e=>e[1]>0).map(([t,n])=>n+UNITS[t].emo).join(' ') || 'nada';
     const msg = `${opt.cb ? '📡 Contrabateria' : '💥 Bombardeio'} em ${E_.lname(target)}: inimigo perdeu ${lst(defLost)}; você perdeu ${lst(attLost)}.${f<1?' (munição limitou os disparos)':''} 🔥 Ataque por terra neste turno: +${Math.round(prep*100)}%.${cbMsg}`;
     I_.log(msg, 'battle', [aid, L.o], GG.actors[aid].human<0 && !(GG.actors[L.o]&&GG.actors[L.o].human>=0));
+    noteB(target, Object.values(attLost).reduce((s,v)=>s+v,0), kTot, 'a');
     return {ok:true, msg};
+  }
+  function noteB(loc, aL, dL, kind, cap){
+    const GG = g(); GG.bq = GG.bq || []; GG.bseq = (GG.bseq||0) + 1;
+    GG.bq.push({id:GG.bseq, loc, a:aL||0, d:dL||0, k:kind||'b', cap:!!cap}); if (GG.bq.length > 40) GG.bq.shift();
   }
   function cbStep(){
     const GG = g(), E_ = Game; const q = GG.cbq || []; GG.cbq = [];
@@ -531,6 +537,7 @@ const MIL = (function(){
       const lst = Object.entries(kills).filter(e=>e[1]>0).map(([t,n])=>n+UNITS[t].emo).join(' ') || 'nenhuma unidade';
       msg = `${M.emo} ${M.n} de ${A.name} atingiu ${E_.lname(target)}: destruiu ${lst}.${extra}`;
       I_.log(msg, 'battle', [aid, owner], A.human<0 && !(owner && GG.actors[owner] && GG.actors[owner].human>=0));
+      noteB(target, 0, Object.values(kills).reduce((s,v)=>s+v,0), 'm');
     }
     I_.setAdjDirty();
     return {ok:true, msg};

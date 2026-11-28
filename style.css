@@ -162,3 +162,14 @@ h3{font-size:14px;font-weight:700}
 #ttp select,#ttp button{background:#12202c;color:#dfe9f3;border:1px solid #33485e;border-radius:6px;padding:3px 7px}
 .tt-hl{outline:3px solid #f0c85a !important;outline-offset:2px;animation:ttp 1.1s ease-in-out infinite;position:relative;z-index:5}
 @keyframes ttp{0%,100%{box-shadow:0 0 0 0 #f0c85a99}50%{box-shadow:0 0 14px 5px #f0c85acc}}
+
+#banner.in{animation:bnrIn .22s ease-out both}
+#banner.out{animation:bnrOut .16s ease-in both}
+@keyframes bnrIn{from{opacity:0;transform:translate(-50%,-12px)}to{opacity:1;transform:translate(-50%,0)}}
+@keyframes bnrOut{from{opacity:1;transform:translate(-50%,0)}to{opacity:0;transform:translate(-50%,-10px)}}
+.cup{animation:cup .8s ease-out}.cdn{animation:cdn .8s ease-out}
+@keyframes cup{0%{color:#5dff8a;text-shadow:0 0 8px #3df07a}100%{text-shadow:none}}
+@keyframes cdn{0%{color:#ff6b5e;text-shadow:0 0 8px #ff3b30}100%{text-shadow:none}}
+#ttp.swap .ttt,#ttp.swap .ttx,#ttp.swap .ttk{animation:ttIn .38s ease-out both}
+#ttp.swap .ttx{animation-delay:.06s}#ttp.swap .ttk{animation-delay:.14s}
+@keyframes ttIn{from{opacity:0;transform:translateY(7px)}to{opacity:1;transform:none}}

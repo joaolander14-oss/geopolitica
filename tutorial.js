@@ -98,10 +98,11 @@ const GUIDE = (function(){
   ];
 
   /* ---------- painel ---------- */
-  function render(){
+  function render(anim){
     const s = STEPS[st.i]; if (!s){ return; }
     const lessons = [...new Set(STEPS.map(x => x.lesson))], li = lessons.indexOf(s.lesson) + 1, done = st.K.done;
     box.style.display = 'block';
+    box.classList.toggle('swap', !!anim);
     box.innerHTML = `<div class="tth"><b>🎓 ${s.lesson}</b> <span class="muted small">lição ${li}/${lessons.length} · passo ${st.i+1}/${STEPS.length}</span><button class="small" data-tt="x" title="Sair do tutorial">✖</button></div>
       <div class="ttt">${s.title}</div><div class="ttx">${s.say}</div>
       ${s.task ? `<div class="ttk ${done?'ok':''}">${done?'✅':'🎯'} ${s.task}${done?' — muito bem!':''}</div>` : ''}
@@ -117,7 +118,7 @@ const GUIDE = (function(){
     if (s.tab) tab(s.tab);
     if (s.init) s.init(st.K);
     if (s.open) setTimeout(() => { s.open(); }, 60);
-    hl(s.hl); render(); localStorage.setItem('tt_pos', st.i);
+    hl(s.hl); render(true); localStorage.setItem('tt_pos', st.i);
     speak(s.say, () => { if (V.auto && !s.task && st.on) setTimeout(() => { if (st.on && STEPS[st.i] === s) next(); }, 1300); });
     if (s.task) st.poll = setInterval(() => { try { if (!st.K.done && s.ok(st.K)){ st.K.done = true; clearInterval(st.poll); render(); try { SFX.play('build'); } catch(e){} speak('Muito bem!', () => { if (st.on && STEPS[st.i] === s) setTimeout(() => { if (st.on && STEPS[st.i] === s) next(); }, 600); }); } } catch(e){} }, 500);
   }
