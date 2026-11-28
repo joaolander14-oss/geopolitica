@@ -1392,7 +1392,7 @@ const UI = (function(){
   /* ---------- menu e setup ---------- */
   function showMenu(){
     modalKind = 'menu';
-    modal(`<h1 class="title">🌍 Soberania Mundial <small style="font-size:14px;color:var(--mut)">v2</small></h1><div class="sub">Geopolítica, províncias, construções, tropas estilo atWar, política e traições — ${IDS.length} nações, ${PROVS.length} províncias.</div>
+    modal(`<h1 class="title">🌍 GeoPolítica <small style="font-size:14px;color:var(--mut)">v4.5</small></h1><div class="sub">Geopolítica, províncias, construções, tropas estilo atWar, política e traições — ${IDS.length} nações, ${PROVS.length} províncias.</div>
       ${G?`<button class="choice" data-mn="resume">▶ Continuar partida atual</button>`:''}
       <button class="choice" data-mn="new">🆕 Novo jogo<small>Escolha 1–4 jogadores (revezando no mesmo computador) e seus países e finais históricos.</small></button>
       <button class="choice" data-mn="tutorial">🎓 Tutorial guiado com voz<small>Uma partida de treino que ensina tudo: economia, política, tropas, guerra, mísseis, diplomacia e o modo online — narrado em português.</small></button>

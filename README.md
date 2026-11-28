@@ -1,4 +1,4 @@
-# 🌍 Soberania Mundial
+# 🌍 GeoPolítica
 
 Jogo de **geopolítica e militarismo** por turnos (1 turno = 1 mês) feito só com HTML, CSS e JavaScript — sem instalação, sem build.
 
