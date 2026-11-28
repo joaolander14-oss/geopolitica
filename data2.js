@@ -35,6 +35,9 @@ const UNITS = {
   spg: {n:'Artilharia autopropulsada', ico:'💢', dom:'L', a:[7,0,0], d:[2,0,0], hp:6, crit:.10, mv:2, pts:2, b:'blindados', tech:4, bomb:1, rng:3.5, sh:1.05, mat:{aco:1,pecas:1}, fuel:.03, d_:'Artilharia móvel: bombardeia e acompanha os blindados.'},
   saa: {n:'Antiaérea móvel',       ico:'🛰️', dom:'L', a:[2,9,0], d:[3,12,0], hp:7, crit:.05, mv:2, pts:3, b:'blindados', tech:5, mat:{aco:1,eletronicos:2}, fuel:.03, d_:'Antiaérea sobre esteiras: +9 contra aviões e anda 2 províncias.'},
   gdn: {n:'Guarda nacional',       ico:'🏛️', dom:'L', a:[2,0,0], d:[6,0,0], hp:7, crit:0, mv:1, pts:.7, b:'quartel', tech:2, d_:'Barata, excelente defensora de território.'},
+  cvy: {n:'Comboio logístico',    ico:'🚜', dom:'L', a:[0,0,0], d:[1,0,0], hp:4, crit:0, mv:2, pts:.9, b:'quartel', tech:2, logi:1, mat:{aco:1}, fuel:.02, d_:'Sem força de combate: reduz o custo e a perda de eficácia por distância da capital na província onde está.'},
+  pol: {n:'Polícia de ocupação',  ico:'👮', dom:'L', a:[1,0,0], d:[2,0,0], hp:5, crit:0, mv:1, pts:.5, b:'quartel', tech:2, police:1, d_:'Barata. Reduz a revolta e o risco de secessão no território onde está estacionada.'},
+  ewv: {n:'Guerra eletrônica',    ico:'📡', dom:'L', a:[0,2,0], d:[2,3,0], hp:5, crit:0, mv:2, pts:2.4, b:'blindados', tech:6, ew:1, mat:{aco:1,eletronicos:2,chips:1}, fuel:.03, d_:'Atrapalha mísseis (−12% de dano cada, até 3) e esconde suas unidades furtivas dos radares inimigos.'},
   /* ---- aéreas ---- */
   drn: {n:'Drone de reconhecimento', ico:'🔭', dom:'A', a:[0,0,0], d:[1,1,0], hp:3, crit:0, mv:30, pts:1.2, b:'basearea', tech:5, recon:1, stealth:1, mat:{eletronicos:1,aluminio:1}, fuel:.01, d_:'Revela unidades furtivas e dá +10% de eficácia às batalhas. Barato.'},
   kam: {n:'Drone kamikaze',      ico:'💣', dom:'A', a:[8,3,7], d:[0,0,0], hp:1, crit:.05, mv:18, pts:.9, b:'basearea', tech:6, oneshot:1, mat:{eletronicos:1,aluminio:1}, d_:'Descartável: ataca com força e é consumido na batalha.'},
@@ -49,6 +52,7 @@ const UNITS = {
   stf: {n:'Caça furtivo',         ico:'🥷', dom:'A', a:[5,10,5], d:[3,10,3], hp:7, crit:.10, mv:26, pts:5.5, b:'basearea', tech:8, stealth:1, mat:{aluminio:2,eletronicos:3,chips:2,titanio:2,terras_raras:1}, fuel:.07, d_:'Invisível até a batalha; supremacia aérea.'},
   sbm: {n:'Bombardeiro estratégico', ico:'🛫', dom:'A', a:[12,0,8], d:[6,3,0], hp:9, crit:.05, mv:45, pts:5.5, b:'basearea', tech:7, coll:5, launcher:1, mat:{aluminio:4,eletronicos:2,titanio:1}, fuel:.1, d_:'Alcance enorme e bombas pesadas; lança mísseis.'},
   mal: {n:'Drone MALE',           ico:'🛩️', dom:'A', a:[3,0,2], d:[3,1,0], hp:5, crit:.05, mv:34, pts:1.8, b:'basearea', tech:5, recon:1, mat:{eletronicos:2,aluminio:1}, fuel:.03, d_:'Drone de longa permanência: reconhece e ataca.'},
+  atk: {n:'Avião-tanque',        ico:'🛢️', dom:'A', a:[0,0,0], d:[2,2,0], hp:6, crit:0, mv:26, pts:4, b:'basearea', tech:5, tank:1, mat:{aluminio:2,pecas:1}, fuel:.06, d_:'Reabastece em voo: +35% de alcance para os aviões que o acompanham.'},
   /* ---- navais ---- */
   cor: {n:'Corveta',             ico:'🚣', dom:'S', a:[2,3,6], d:[1,3,5], hp:5, crit:.05, mv:5, pts:2, b:'baseNaval', tech:3, launcher:1, mat:{aco:2}, fuel:.03, d_:'Barata e rápida; lança mísseis antinavio.'},
   min: {n:'Minas navais',        ico:'🧲', dom:'S', a:[0,0,0], d:[0,0,1], hp:3, crit:0, mv:3, pts:1.2, b:'baseNaval', tech:3, stealth:1, mine:1, mat:{aco:1}, d_:'Minere uma zona: navios inimigos que entrarem perdem parte da frota.'},
@@ -59,14 +63,16 @@ const UNITS = {
   bsh: {n:'Encouraçado',         ico:'🛳️', dom:'S', a:[10,2,10],d:[6,3,9],hp:14, crit:.05, mv:3, pts:8,   b:'baseNaval', tech:5, rare:1, bomb:1, coll:3, mat:{aco:8,ligas:2}, fuel:.08, d_:'Raro. O canhão mais forte dos mares.'},
   car: {n:'Porta-aviões',        ico:'🔱', dom:'S', a:[0,2,2], d:[0,4,3], hp:12, crit:0,   mv:3, pts:12,  b:'baseNaval', tech:6, cap:{A:6}, mat:{aco:8,eletronicos:3,ligas:1}, fuel:.1, d_:'Leva 6 aeronaves pelo oceano.'},
   ssbn:{n:'Submarino lançador',  ico:'🦈', dom:'S', a:[0,0,4], d:[0,0,4], hp:8,  crit:0,   mv:3, pts:9,   b:'baseNaval', tech:7, stealth:1, launcher:1, mat:{aco:3,eletronicos:2,chips:1,titanio:1}, fuel:.06, d_:'Lança mísseis de cruzeiro, balísticos e nucleares do mar.'},
+  msw: {n:'Caça-minas',          ico:'🧹', dom:'S', a:[0,0,1], d:[0,0,3], hp:5, crit:0, mv:4, pts:2, b:'baseNaval', tech:3, sweep:1, mat:{aco:2}, fuel:.03, d_:'Limpa minas navais da zona onde está e atravessa campos minados com poucas perdas.'},
+  tkr: {n:'Navio-tanque',        ico:'⛽', dom:'S', a:[0,0,0], d:[0,0,2], hp:7, crit:0, mv:4, pts:3, b:'baseNaval', tech:3, tank:1, mat:{aco:2}, fuel:.04, d_:'Reabastece no mar: +2 saltos de alcance para a frota que o acompanha.'},
   frg: {n:'Fragata',              ico:'⚓', dom:'S', a:[2,5,6], d:[2,6,5], hp:6, crit:.05, mv:5, pts:2.8, b:'baseNaval', tech:4, launcher:1, mat:{aco:2,eletronicos:1}, fuel:.04, d_:'Escolta antissubmarino e antiaérea de custo moderado.'},
   lhd: {n:'Navio de assalto anfíbio', ico:'🏝️', dom:'S', a:[1,3,2], d:[1,4,3], hp:11, crit:0, mv:3, pts:9, b:'baseNaval', tech:6, cap:{L:12,A:4}, mat:{aco:6,eletronicos:2,ligas:1}, fuel:.08, d_:'Leva 12 unidades terrestres e 4 aeronaves.'},
   ssn: {n:'Submarino nuclear de ataque', ico:'🌊', dom:'S', a:[0,0,10], d:[0,0,6], hp:8, crit:.10, mv:5, pts:6, b:'baseNaval', tech:7, stealth:1, launcher:1, mat:{aco:3,eletronicos:2,chips:1,titanio:1}, fuel:.05, d_:'Furtivo, rápido e mortal contra navios.'},
   genn:{n:'Almirante',           ico:'🧭', dom:'S', a:[1,1,1], d:[1,1,1], hp:6,  crit:0,   mv:4, pts:8,   b:'baseNaval', tech:5, rare:1, aura:.25, d_:'Raro. +25% para a frota na mesma batalha.'}
 };
-const UNIT_ORDER = ['gen','mil','inf','mar','mec','tnk','art','mlrs','aa','adm','tel','htk','spc','genb','kos','gur','leg','jun','spz','seal','irgc','snp','eng','par','apc','td','spg','saa','gdn','amc','drn','kam','heli','ftr','int','stf','bmb','sbm','stl','mal','awc','atr','cor','min','sub','trn','frg','des','cru','bsh','car','lhd','ssn','ssbn','genn'];
+const UNIT_ORDER = ['gen','mil','inf','mar','mec','tnk','art','mlrs','aa','adm','tel','htk','spc','genb','kos','gur','leg','jun','spz','seal','irgc','snp','eng','par','apc','td','spg','saa','gdn','cvy','pol','ewv','amc','drn','kam','heli','ftr','int','stf','bmb','sbm','stl','mal','awc','atr','atk','cor','msw','tkr','min','sub','trn','frg','des','cru','bsh','car','lhd','ssn','ssbn','genn'];
 const LANDT = UNIT_ORDER.filter(t => UNITS[t].dom==='L');
-const AIRT = UNIT_ORDER.filter(t => UNITS[t].dom==='A' && !['drn','awc','atr'].includes(t)), SHIPT = UNIT_ORDER.filter(t => UNITS[t].dom==='S' && !['min','trn','genn'].includes(t));
+const AIRT = UNIT_ORDER.filter(t => UNITS[t].dom==='A' && !['drn','awc','atr','atk'].includes(t)), SHIPT = UNIT_ORDER.filter(t => UNITS[t].dom==='S' && !['min','trn','genn','msw','tkr'].includes(t));
 /* ---- mísseis ---- */
 const MISSILES = {
   tatico:    {n:'Míssil tático',        ico:'🧨', rng:8,   dmg:45,  dom:[1,0,0], tech:4, pts:1.2, mat:{aco:1,eletronicos:1},             lau:['tel','silo'], d:'Curto alcance, destrói tropas terrestres.'},
@@ -79,6 +85,20 @@ const MISSILES = {
   nuclear:   {n:'Míssil nuclear',       ico:'☢️', rng:400, dmg:0,   dom:[1,1,1], tech:5, pts:10,  mat:{uranio:4,eletronicos:2,chips:1,titanio:2}, lau:['silo','ssbn','stl','bmb'], nuke:1, d:'Devastação total. O mundo inteiro reagirá.'}
 };
 const MIS_ORDER = Object.keys(MISSILES);
+/* modernização: unidade antiga → mais nova do mesmo papel (paga 35% do custo da nova) */
+const UPGRADE = {mil:'inf', inf:'mec', tnk:'htk', art:'spg', aa:'saa', cor:'frg', frg:'des', des:'cru', sub:'ssn', ftr:'stf', amc:'mal', bmb:'sbm'};
+/* especialização regional de províncias */
+const SPEC = {agr:{n:'Agrícola', ico:'🌾', d:'Fazendas rendem +25%; minas e poços −8%.'}, ext:{n:'Extrativista', ico:'⛏️', d:'Minas e poços rendem +20%; fazendas −8%.'}, ind:{n:'Industrial', ico:'🏭', d:'A província cresce +0,6% ao ano a mais; extração −8%.'}, com:{n:'Comercial', ico:'🏪', d:'O PIB da província conta +5% na arrecadação.'}};
+/* projetos nacionais ("maravilhas"): sumidouro de dinheiro com bônus permanente */
+const WONDERS = {
+  monumento:{n:'Monumento nacional', ico:'🗿', cost:10, time:12, tech:1, fx:{est:2, dip:.08, appr:3}, d:'+2 estabilidade, +3 aprovação, +8% diplomacia.'},
+  canal:{n:'Canal interoceânico', ico:'🚢', cost:14, time:18, tech:3, fx:{trade:.15, inc:.04}, d:'+4% de receita e mais comércio.'},
+  academia:{n:'Academia de ciências', ico:'🔭', cost:16, time:18, tech:4, fx:{tech:.2, dip:.1}, d:'+20% de pesquisa, +10% diplomacia.'},
+  megacidade:{n:'Megacidade modelo', ico:'🏙️', cost:18, time:18, tech:5, fx:{est:3, eco:.003, pop:.001}, d:'+3 estabilidade, +0,3% de crescimento.'},
+  escudo:{n:'Escudo nacional integrado', ico:'🛡️', cost:22, time:24, tech:7, fx:{mil:.12, spydef:.1}, d:'+12% de poder militar, contraespionagem.'},
+  fusao:{n:'Reator de fusão', ico:'☀️', cost:26, time:24, tech:8, fx:{eco:.006, prod:.08}, d:'+0,6% de crescimento, +8% de produção.'},
+  elevador:{n:'Elevador espacial', ico:'🛗', cost:30, time:24, tech:8, fx:{tech:.3, eco:.004}, d:'+30% de pesquisa, +0,4% de crescimento.'}
+};
 /* munição por unidade e disparo (consome estoque do país) */
 const AMMO = {art:{aco:.012}, spg:{aco:.012}, mlrs:{aco:.025, combustivel:.01}};
 /* ---- recursos (estilo Rise of Nations) ---- */

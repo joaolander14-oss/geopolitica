@@ -17,9 +17,10 @@ const ECO = (function(){
     let farms = 0;
     a.prov.forEach(pid => { const P = GG.prov[pid]; const k = sf(P);
       P.b.forEach(b => { const lv = LVL_MULT((P.bl&&P.bl[b])||1);
-        if (b==='fazenda'){ farms += lv; add('alimentos', 4*k*lv*(P.res==='agr'?1.5:1)*(1+(m.food||0))*mult); }
+        const sa = P.spec==='agr' ? 1.25 : P.spec ? .92 : 1, sx = P.spec==='ext' ? 1.2 : P.spec ? .92 : 1;
+        if (b==='fazenda'){ farms += lv; add('alimentos', 4*k*lv*sa*(P.res==='agr'?1.5:1)*(1+(m.food||0))*mult); }
         else if ((b==='mina' && MINERALS.includes(P.res)) || (b==='petroleo' && P.res==='petroleo')){
-          let amt = (b==='mina'?3:4)*k*lv*mult;
+          let amt = (b==='mina'?3:4)*k*lv*mult*sx;
           if (P.rem !== undefined){ const use = Math.min(amt, Math.max(0,P.rem)); if (!dry){ P.rem -= use;
               if (P.rem <= 0.01 && !P.dep){ P.dep = 1; if (a.human>=0) Game._i.log(`⛏️ A jazida de ${RES_NAMES[P.res]} em ${PM_name(pid)} se esgotou! Procure novas jazidas (prospecção).`, 'build', [a.id]); } } amt = use; }
           if (amt > 0) add(P.res, amt); }

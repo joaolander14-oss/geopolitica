@@ -680,6 +680,13 @@ const UI = (function(){
   }
 
   /* ----- Nação ----- */
+  function projHtml(a){
+    const q = a.projq;
+    return `<h3>🏛️ Projetos nacionais</h3>${q ? `<div class="law on"><div class="n">${WONDERS[q.id].ico} ${WONDERS[q.id].n} — em obras, ${q.left} mês(es)</div></div>` : ''}
+    <div class="small muted">Monumentos e megaprojetos custam muitos meses de receita e dão bônus permanentes. Um de cada vez.</div>
+    ${Object.keys(WONDERS).map(k => { const W = WONDERS[k], done = a.proj && a.proj[k], cost = Math.max(.1, a.inc*W.cost);
+      return `<div class="law ${done?'on':''}"><div class="row"><div class="grow"><div class="n">${W.ico} ${W.n} ${done?'<span class="ok small">● concluído</span>':''}</div><div class="d">${W.d} · tecnologia ${W.tech} · ${W.time} meses</div></div>${done?'':`<button class="small ${q||a.tech<W.tech||a.treasury<cost?'':'good'}" data-a="proj" data-k="${k}" ${q||a.tech<W.tech?'disabled':''}>${fmt(cost)}</button>`}</div></div>`; }).join('')}`;
+  }
   function tabNacao(a){
     Game.recalc(a); const c = a.c, g = GOVS[a.gov], bal = balance(a);
     const provs = a.prov.slice().sort((x,y)=>G.prov[y].gdp-G.prov[x].gdp);
@@ -700,6 +707,7 @@ const UI = (function(){
     <div class="row" style="flex-wrap:wrap;margin-top:6px"><button class="primary" data-a="tab" data-t="economia">💹 Abrir painel de Economia</button></div>
     <div class="small muted">Tropas custam ${fmt(c.upkeep)}/mês. O saldo vai ao tesouro, com o qual você <b>constrói</b> e <b>recruta</b>.</div>
     <div class="row" style="flex-wrap:wrap;margin-top:8px"><button class="primary" data-a="scrB">🏗️ Tela de construções</button><button class="primary" data-a="scrT">🪖 Tela de tropas</button></div>
+    ${projHtml(a)}
     <h3>Ações rápidas</h3>
     <div class="row" style="flex-wrap:wrap">
       <button class="small" data-a="act" data-n="propaganda" title="Custa 1 mês de receita">📢 Propaganda (+5 estab.)</button>
@@ -1038,15 +1046,18 @@ const UI = (function(){
     const L = Game.LOC(id); let h = `<h3>Tropas aqui</h3>`;
     if (!L.g.length) return h + `<p class="muted small">Sem unidades.</p>`;
     const myG = a ? L.g.filter(g => g.o===a.id) : [];
+    if (a && id[0]!=='@' && G.prov[id].o===a.id && PM[id].c!==a.id){
+      const pn = myG.filter(g => g.t==='pol').reduce((s,g)=>s+g.n,0), risk = a.stab < 30 ? 'alto' : a.stab < 45 ? 'médio' : 'baixo';
+      h += `<div class="small ${a.stab<45?'bad':'muted'}">🏴 Território anexado: risco de secessão <b>${risk}</b>${pn?` · 👮 ${pn} policial(is) reduzem a revolta`:' · estacione 👮 polícia de ocupação para reduzir'}.</div>`; }
     const others = L.g.filter(g => !a || g.o!==a.id);
     if (myG.length){
       const byT = {}; myG.forEach(g => { byT[g.t] = byT[g.t]||{n:0, mov:0, ord:0}; byT[g.t].n += g.n; if (g.mv!==G.turn) byT[g.t].mov += g.n; if (g.to) byT[g.t].ord += g.n; });
       if (id[0]==='@'){ const cg = MIL.cargoAt(a.id, id); h += `<div class="small muted">Carga: ${cg.land}/${cg.capL} terrestres · ${cg.air}/${cg.capA} aeronaves.</div>`; }
-      UNIT_ORDER.filter(t=>byT[t]).forEach(t => { const u = UNITS[t], x = byT[t], st = MIL.us(a.id, t);
-        h += `<div class="law" data-tipu="${t}"><div class="row"><div class="grow"><div class="n">${u.ico} ${u.n}: ${x.n} <span class="muted small">(${x.mov} disponíveis${x.ord?', '+x.ord+' em marcha':''})</span></div>
+      UNIT_ORDER.filter(t=>byT[t]).forEach(t => { const u = UNITS[t], x = byT[t], st = MIL.us(a.id, t), xp = (a.xp && a.xp[t]) || 0, rk = MIL.rankOf(xp), nt = UPGRADE[t], ucost = nt && x.mov ? Game.upgradeUnitCost(a, t, x.mov) : 0;
+        h += `<div class="law" data-tipu="${t}"><div class="row"><div class="grow"><div class="n">${u.ico} ${u.n}: ${x.n} <span class="muted small">(${x.mov} disponíveis${x.ord?', '+x.ord+' em marcha':''})</span> <span class="gold small" title="Experiência: ${Math.round(xp)} — bônus de combate +${Math.round((Math.min(.3, xp/300*.3))*100)}%">${rk[1]} ${rk[0]}</span></div>
           <div class="d">Atq ${st.a.join('/')} · Def ${st.d.join('/')} · HP ${st.hp} · ${u.dom==='L'?'mov '+st.mv:u.dom==='A'?'alcance '+st.mv+'°':'saltos '+st.mv}${u.cap?' · carga '+(u.cap.L?u.cap.L+'🪖':u.cap.A+'✈️'):''}</div></div>
-          <input type="number" min="0" max="${x.mov}" value="${x.mov}" data-mv="${t}" style="width:62px" ${x.mov?'':'disabled'}></div></div>`; });
-      h += `<div class="row" style="flex-wrap:wrap"><button class="primary" data-a="move">🎯 Mover / atacar</button><button class="small danger" data-a="disband">Dispensar</button>${myG.some(g=>g.to)?'<button class="small" data-a="cancelOrd">✖ Cancelar ordens de marcha</button>':''}</div>
+          <input type="number" min="0" max="${x.mov}" value="${x.mov}" data-mv="${t}" style="width:62px" ${x.mov?'':'disabled'}></div>${nt && x.mov ? `<div class="row"><button class="small" data-a="uunit" data-t="${t}" title="Troca as unidades disponíveis aqui pela versão mais nova, pagando 35% do custo">⬆ Modernizar → ${UNITS[nt].ico} ${UNITS[nt].n} (${fmt(ucost)})</button></div>` : ''}</div>`; });
+      h += `<div class="row" style="flex-wrap:wrap"><button class="primary" data-a="move">🎯 Mover / atacar</button><button class="small danger" data-a="disband">Dispensar</button><button class="small" data-a="merge" title="Junta pilhas do mesmo tipo e mesmo estado de movimento">🔗 Mesclar pilhas</button>${myG.some(g=>g.to)?'<button class="small" data-a="cancelOrd">✖ Cancelar ordens de marcha</button>':''}</div>
         <div class="small muted">🪖 Terra: 1 passo/turno (tanques 2) por território amigo. ✈️ Ar: ataca e volta. 🚢 Mar: navegam pelas zonas marítimas; para embarcar, selecione <b>transportes + tropas</b> no porto e escolha uma zona; depois selecione as tropas na zona e clique numa costa para desembarcar ou invadir.</div>`;
     }
     if (others.length){
@@ -1062,7 +1073,8 @@ const UI = (function(){
     if (!a || !id || id[0]==='@' || !G.prov[id] || G.prov[id].o!==a.id) return `<p class="muted">Selecione uma província <b>sua</b> no mapa para construir. Visão geral na <a href="#" data-a="scrB">tela de construções</a>.</p>`;
     const P = G.prov[id];
     let h = `<div class="hd">${flag(a)}<div><div class="t">🏗️ ${PM[id].n}</div><div class="s">${P.b.length+(P.cq?1:0)}/${Game.slotsOf(id)} terrenos · jazida: ${RES_NAMES[P.res]} · tesouro ${fmt(a.treasury)}</div></div></div>`;
-    if (P.cq) h += `<div class="law on"><div class="n">🚧 ${BUILDINGS[P.cq.t].ico} ${BUILDINGS[P.cq.t].n} em obras — ${P.cq.left} mês(es)</div></div>`;
+    if (P.cq) h += `<div class="law on"><div class="row"><div class="grow n">🚧 ${BUILDINGS[P.cq.t].ico} ${BUILDINGS[P.cq.t].n} em obras — ${P.cq.left} mês(es)</div>${P.cq.left>1?`<button class="small" data-a="rushb" title="Paga um extra para concluir no próximo turno">⚡ Acelerar</button>`:''}</div></div>`;
+    h += `<div class="small" style="margin:6px 0">🧭 Especialização: ${P.spec?`<b>${SPEC[P.spec].ico} ${SPEC[P.spec].n}</b> — ${SPEC[P.spec].d}`:'<span class="muted">nenhuma</span>'}</div><div class="row" style="flex-wrap:wrap">${Object.keys(SPEC).map(k => `<button class="small ${P.spec===k?'good':''}" data-a="spec" data-k="${k}" title="${SPEC[k].d}">${SPEC[k].ico} ${SPEC[k].n}</button>`).join('')}${P.spec?'<button class="small" data-a="spec" data-k="">✖ Remover</button>':''}</div><div class="small muted">Muda de verdade o que a província rende (custa meio mês de receita).</div>`;
     if (P.b.length){ h += `<h3>Construído</h3>`; P.b.forEach(t => { const d = BUILDINGS[t]; const lv = Game.blv(id, t); const uerr = Game.canUpgrade(a.id, id, t);
       h += `<div class="law" data-tipb="${t}"><div class="row"><div class="grow"><div class="n">${d.ico} ${d.n} <span class="gold small">${'▰'.repeat(lv)}${'▱'.repeat(3-lv)} nível ${lv}</span></div><div class="d">${d.d} · efeitos ×${LVL_MULT(lv)}${uerr&&lv<3?` <span class="muted">(${uerr})</span>`:''}</div></div>
         <div style="display:flex;flex-direction:column;gap:3px"><button class="small ${uerr?'':'good'}" data-a="upg" data-t="${t}" ${uerr?'disabled':''}>⬆ ${fmt(Game.upgradeCost(a,id,t))}</button><button class="small danger" data-a="demol" data-t="${t}">Demolir</button></div></div></div>`; }); }
@@ -1081,8 +1093,9 @@ const UI = (function(){
     const P = G.prov[id];
     let h = `<div class="hd">${flag(a)}<div><div class="t">🎖️ ${PM[id].n}</div><div class="s">${P.b.filter(t=>BUILDINGS[t].cat==='mil').map(t=>BUILDINGS[t].ico+' '+BUILDINGS[t].n).join(' · ')||'Sem prédios militares'}</div></div></div>
       <div class="small muted">Preço por ponto: ${fmt(a.c.pp)} × doutrina ${Game.docCost(a,'inf').toFixed(2)} · mão de obra ${Math.round(a.c.pts)}/${Math.round(a.c.manCap)} · <a href="#" data-a="scrU">🔓 desbloqueios</a> · <a href="#" data-a="scrR">📦 recursos</a></div>
-      <label class="small"><input type="checkbox" data-a="auto" ${a.autoTrade?'checked':''}> Comprar automaticamente materiais que faltarem</label>`;
-    if (P.q.length) h += `<div class="law on"><div class="n">Fila: ${P.q.map(q=>`${q.n}× ${q.m?MISSILES[q.m].ico:UNITS[q.t].ico} (${q.left}m)`).join(' · ')}</div></div>`;
+      <label class="small"><input type="checkbox" data-a="auto" ${a.autoTrade?'checked':''}> Comprar automaticamente materiais que faltarem</label>
+      <label class="small"><input type="checkbox" data-a="autoref" ${a.autoRef?'checked':''}> Reforço automático: tropas novas marcham sozinhas para o front mais próximo</label>`;
+    if (P.q.length) h += `<div class="law on"><div class="n">Fila: ${P.q.map((q,qi)=>`${q.n}× ${q.m?MISSILES[q.m].ico:UNITS[q.t].ico} (${q.left}m)${q.left>1?` <button class="small" data-a="rushq" data-i="${qi}" title="Paga um extra para ficar pronto no próximo turno">⚡</button>`:''}`).join(' · ')}</div></div>`;
     [['L','🪖 Terrestres'],['A','✈️ Aéreas'],['S','🚢 Navais']].forEach(([dom, title]) => {
       h += `<h3>${title}</h3>`;
       UNIT_ORDER.filter(t => UNITS[t].dom===dom).forEach(t => { const u = UNITS[t]; const err = Game.canTrain(a.id,id,t,1); const cost = Game.trainCost(a,t,1); const st = MIL.us(a.id,t);
@@ -1108,6 +1121,13 @@ const UI = (function(){
       case 'sel': { const p = toProv(d.id); if (p){ S.sel = p; S.tab = 'prov'; if (S.k<5) focusOn(p, 1.4); renderAll(); } return; }
       case 'tab': S.tab = d.t; renderAll(); return;
       case 'loan': toast(Game.takeLoan(a.id, d.l).msg, 5000); break;
+      case 'uunit': { const inp = b.closest('.law').querySelector('[data-mv]'); toast(Game.upgradeUnits(a.id, S.sel, d.t, inp ? +inp.value : 0).msg, 4500); break; }
+      case 'merge': toast(Game.mergeStacks(a.id, S.sel).msg, 2500); break;
+      case 'rushb': toast(Game.rush(a.id, S.sel, 'b').msg, 4000); break;
+      case 'rushq': toast(Game.rush(a.id, S.sel, 'q', +d.i).msg, 4000); break;
+      case 'spec': toast(Game.setSpec(a.id, S.sel, d.k || null).msg, 3500); break;
+      case 'proj': toast(Game.startProject(a.id, d.k).msg, 4500); break;
+      case 'autoref': Game.setAutoRef(a.id, b.checked); return;
       case 'fpre': Game.fiscalPreset(a.id, d.n); toast('Pacote aplicado: '+FISC.presets[d.n].n, 3000); renderAll(); return;
       case 'goalvo': S.tab = 'alvo'; renderAll(); return;
       case 'scrB': showBuildScreen(); return;

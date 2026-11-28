@@ -6,6 +6,7 @@ const MIL = (function(){
   const rnd = () => Game._i.rndf();
   const LT = LANDT;
   const STAT = {land:0, sea:0, air:0};
+  const rankOf = x => x < 30 ? ['Recruta','⚪'] : x < 100 ? ['Experiente','⭐'] : x < 200 ? ['Veterano','⭐⭐'] : ['Elite','⭐⭐⭐'];
   const vet = (o, t) => { const A = Game.G.actors[o]; const x = A && A.xp ? (A.xp[t]||0) : 0; return 1 + Math.min(.3, x/300*.3); };
   const hasRecon = map => Object.keys(map).some(t => map[t] > 0 && UNITS[t].recon);
 
@@ -60,6 +61,8 @@ const MIL = (function(){
     list.forEach(x => { const U = UNITS[x.t], s = us(aid, x.t);
       o[U.dom] += x.n; o.mv[U.dom] = Math.min(o.mv[U.dom], s.mv);
       if (U.cap){ if (U.dom==='S'){ o.capL += (U.cap.L||0)*x.n; o.capA += (U.cap.A||0)*x.n; } else if (U.cap.L) o.capAirL += U.cap.L*x.n; } });
+    if (list.some(x => UNITS[x.t].tank && UNITS[x.t].dom==='S')) o.mv.S += 2;
+    if (list.some(x => UNITS[x.t].tank && UNITS[x.t].dom==='A')) o.mv.A = Math.round(o.mv.A*1.35);
     return o;
   }
   function cargoAt(aid, loc){ // carga terrestre/aérea e capacidade numa zona
@@ -184,7 +187,7 @@ const MIL = (function(){
     for (const z of path.slice(1)){
       if (!E_.isZone(z)) continue;
       const mines = E_.LOC(z).g.filter(x => x.t==='min' && E_.atWar(aid, x.o)); if (!mines.length) continue;
-      const n = mines.reduce((s,x)=>s+x.n,0), f = Math.min(.5, .07*n); let lostN = 0;
+      const n = mines.reduce((s,x)=>s+x.n,0), f = Math.min(.5, .07*n)*(list.some(x => x.t==='msw') ? .3 : 1); let lostN = 0;
       list.forEach(x => { if (UNITS[x.t].dom!=='S' || UNITS[x.t].mine) return; const k = Math.min(x.n, Math.floor(x.n*f + rnd())); x.n -= k; lostN += k; });
       const cap = comp(aid, list.filter(x => x.n>0));
       if (cap.L > cap.capL){ const fl = cap.capL/Math.max(1,cap.L); list.forEach(x => { if (UNITS[x.t].dom==='L') x.n = Math.floor(x.n*fl); }); }
@@ -272,7 +275,7 @@ const MIL = (function(){
     let tA = techOf(aid)*(hasRecon(attMap) ? 1.1 : 1);
     const sup = (from && !E_.isZone(from) && GG.prov[from] && !E_.isFriendly(aid, GG.prov[from].o) && !E_.atWar(aid, GG.prov[from].o)) ? .92 : (from && !E_.isZone(from) && GG.prov[from] && E_.atWar(aid, GG.prov[from].o) ? .92 : 1);
     tA *= sup;
-    if (from && !E_.isZone(from) && GG.actors[aid]){ const dc = E_.pdist(from, GG.actors[aid].capP); tA *= 1 - Math.min(.1, Math.max(0, dc-18)*.004); }   // linha de suprimento longa
+    if (from && !E_.isZone(from) && GG.actors[aid]){ const dc = E_.pdist(from, GG.actors[aid].capP); { const cvn = E_.LOC(from).g.filter(x => x.o===aid && x.t==='cvy').reduce((s,x)=>s+x.n,0); tA *= 1 - Math.min(.1, Math.max(0, dc-18)*.004)*Math.max(.2, 1-.25*cvn); } }   // linha de suprimento longa
     if (isP && L.prep && L.prep.turn===GG.turn && L.prep.o===aid) tA *= 1 + L.prep.f;      // fogo preparatório
     let cerco = false, tD2 = tD;
     if (isP && defGroups.length && prOwnerHostile && E_.PM[loc].a.length && E_.PM[loc].a.every(n => { const o = GG.prov[n].o; return E_.atWar(defGroups[0].o, o); })){ tD2 = tD*.85; cerco = true; }
@@ -282,8 +285,9 @@ const MIL = (function(){
       for (const t in m){ if (!m[t]) continue; const U = UNITS[t]; if (!U.aura) continue;
         if (U.dom==='S') bestS = Math.max(bestS, U.aura); else { if (U.aura > best) best = U.aura; if (U.auraT) tt = U.auraT; } }
       if (best) o.L = best; if (bestS) o.S = bestS; if (tt) o.t = tt; return o; };
-    const revealA = hasRecon(attMap) || (isP && L.b.includes('radar') && !prOwnerHostile);
-    const revealD = hasRecon(defMap) || (prOwnerHostile && L.b.includes('radar'));
+    const defEW = defGroups.some(x => UNITS[x.t].ew), attEW = Object.keys(attMap).some(t => UNITS[t].ew);
+    const revealA = (hasRecon(attMap) || (isP && L.b.includes('radar') && !prOwnerHostile)) && !defEW;
+    const revealD = (hasRecon(defMap) || (prOwnerHostile && L.b.includes('radar'))) && !attEW;
     const amph = mode==='amph' || mode==='unload' ? .8 : mode==='para' ? .75 : 1;
     const battery = prOwnerHostile && L.b.includes('bateria') && Object.keys(attMap).some(t => UNITS[t].dom==='S') ? 25 : 0;
     return {sa, sd, tA, tD: tD2, dbonus, aaMod, amph, battery, tm: TER ? TER.m : {}, vA, vD, ter: TER ? L.ter : null, cerco, sup, auraA:aura(attMap), auraD:aura(defMap),
@@ -453,6 +457,14 @@ const MIL = (function(){
     const GG = g(); GG.bq = GG.bq || []; GG.bseq = (GG.bseq||0) + 1;
     GG.bq.push({id:GG.bseq, loc, a:aL||0, d:dL||0, k:kind||'b', cap:!!cap}); if (GG.bq.length > 40) GG.bq.shift();
   }
+  function sweepStep(){
+    const E_ = Game;
+    for (const id of E_.allLocs()){ if (!E_.isZone(id)) continue; const L = E_.LOC(id), sw = {};
+      L.g.forEach(x => { if (x.t==='msw') sw[x.o] = (sw[x.o]||0) + x.n; });
+      for (const o in sw){ let k = sw[o]*3; L.g.forEach(x => { if (x.t==='min' && x.o!==o && !E_.isFriendly(o, x.o) && k > 0){ const r = Math.min(x.n, k); x.n -= r; k -= r; } }); }
+      if (L.g.some(x => x.n<=0)) L.g = L.g.filter(x => x.n>0); }
+  }
+  const ewCount = (loc, aid) => { const L = Game.LOC(loc); return L ? L.g.filter(x => x.t==='ewv' && x.o!==aid && Game.atWar(aid, x.o)).reduce((s,x)=>s+x.n,0) : 0; };
   function cbStep(){
     const GG = g(), E_ = Game; const q = GG.cbq || []; GG.cbq = [];
     q.forEach(e => { if (e.turn >= GG.turn) { GG.cbq.push(e); return; } if (!GG.actors[e.by] || !GG.actors[e.vs] || !E_.atWar(e.by, e.vs)) return;
@@ -528,7 +540,7 @@ const MIL = (function(){
       const tm = (1+.08*(A.tech-1));
       const defG = L.g.filter(x => E_.atWar(aid, x.o) && M.dom[{L:0,A:1,S:2}[UNITS[x.t].dom]]);
       let hp = 0; defG.forEach(x => hp += x.n*UNITS[x.t].hp);
-      const dmg = M.dmg*tm*(.8+rnd()*.4); const kills = {};
+      const dmg = M.dmg*tm*(.8+rnd()*.4)*(1 - Math.min(.36, .12*ewCount(target, aid))); const kills = {};
       if (hp) defG.forEach(x => { const share = x.n*UNITS[x.t].hp/hp; const k = Math.min(x.n, Math.floor(dmg*share/UNITS[x.t].hp + rnd())); x.n -= k; kills[x.t] = (kills[x.t]||0)+k; });
       L.g = L.g.filter(x => x.n>0);
       let extra = '';
@@ -569,7 +581,7 @@ const MIL = (function(){
 
   /* ---------- ordens de marcha ---------- */
   function ordersStep(){
-    const E_ = Game, GG = g(); cbStep();
+    const E_ = Game, GG = g(); cbStep(); sweepStep();
     for (const id of E_.allLocs()){ const L = E_.LOC(id);
       const keys = {}; L.g.forEach(x => { if (x.to && x.mv!==GG.turn) { const k = x.o+'>'+x.to; (keys[k] = keys[k] || {o:x.o, to:x.to, list:[]}).list.push({t:x.t, n:x.n}); } });
       for (const k in keys){ const o = keys[k]; if (!GG.actors[o.o]) continue;
@@ -730,5 +742,5 @@ const MIL = (function(){
   }
 
   return {STAT, retreatStep, us, planMove, moveTargets, moveUnits, fight, simulate, predict, combinedSources, combinedAttack, bombardSources, bombard,
-    launchers, canLaunch, launchTargets, launch, interceptChance, batteries, armyCond, cbStep, aiNuke, aiMissiles, ordersStep, orderArrows, ai, landPath, seaPath, cargoAt, seaN};
+    launchers, canLaunch, launchTargets, launch, interceptChance, rankOf, batteries, armyCond, cbStep, aiNuke, aiMissiles, ordersStep, orderArrows, ai, landPath, seaPath, cargoAt, seaN};
 })();

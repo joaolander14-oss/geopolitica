@@ -357,6 +357,48 @@ const Game = (function(){
     if (a.human >= 0){ const s = Object.entries(cut).map(([t,n]) => n+UNITS[t].emo).join(' '); if (s) log(`✂️ Falta de dinheiro: ${a.name} dispensou ${s} (as unidades mais caras primeiro).`, 'war', [a.id]); }
   }
   /* empréstimos: aliados ou "FMI" */
+  /* modernização, pilhas, rush, especialização, projetos */
+  function upgradeUnitCost(a, t, n){ const nt = UPGRADE[t]; return nt ? n*UNITS[nt].pts*ppNow(a)*docCost(a,nt)*FISC.costF(a)*.35 : 0; }
+  function upgradeUnits(aid, loc, t, n){
+    const a = G.actors[aid], nt = UPGRADE[t]; if (!a || !nt) return {ok:false, msg:'Esta unidade não tem versão mais moderna.'};
+    const have = gCount(loc, aid, t, true); n = Math.min(Math.floor(n||have), have); if (n <= 0) return {ok:false, msg:'Nenhuma unidade disponível aqui (já agiram neste turno?).'};
+    const err = unitAvail(a, nt); if (err) return {ok:false, msg:`${UNITS[nt].n} ainda não está disponível: ${err}`};
+    const cost = upgradeUnitCost(a, t, n); if (a.treasury < cost) return {ok:false, msg:`Custa ${fmt(cost)}.`};
+    const mat = matFor(nt, n); const half = {}; if (mat) for (const r in mat) half[r] = mat[r]*.5;
+    if (mat && !ECO.has(a, half)) return {ok:false, msg:'Faltam materiais: '+ECO.missing(a, half)};
+    a.treasury -= cost; if (mat) ECO.consume(a, half);
+    gTake(loc, aid, t, n, true); gAdd(loc, aid, nt, n, G.turn);
+    return {ok:true, msg:`${n}× ${UNITS[t].n} modernizados para ${UNITS[nt].n} (${fmt(cost)}).`};
+  }
+  function mergeStacks(aid, loc){
+    const L = LOC(loc); if (!L) return {ok:false, msg:'Local inválido.'}; const seen = {}; let merged = 0;
+    L.g.forEach(g => { if (g.o!==aid || g.to || g.ret) return; const k = g.t+'|'+g.mv; if (!seen[k]) seen[k] = g; else { seen[k].n += g.n; g.n = 0; merged++; } });
+    L.g = L.g.filter(g => g.n > 0); return {ok:true, msg: merged ? `${merged} pilha(s) mesclada(s).` : 'Nada para mesclar.'};
+  }
+  function rush(aid, pid, kind, idx){
+    const a = G.actors[aid], P = G.prov[pid]; if (!a || !P || P.o!==aid) return {ok:false, msg:'A província não é sua.'};
+    if (kind === 'b'){ if (!P.cq || P.cq.left <= 1) return {ok:false, msg:'Nada para acelerar.'}; const cost = buildCost(a, pid, P.cq.t)*.45*(P.cq.left-1)/Math.max(1, BUILDINGS[P.cq.t].time);
+      if (a.treasury < cost) return {ok:false, msg:`Acelerar custa ${fmt(cost)}.`}; a.treasury -= cost; P.cq.left = 1; return {ok:true, msg:`Obra acelerada por ${fmt(cost)}: conclui no próximo turno.`}; }
+    const q = P.q[idx]; if (!q || q.left <= 1) return {ok:false, msg:'Nada para acelerar.'};
+    const base = q.m ? misCost(a, q.m, q.n) : trainCost(a, q.t, q.n), cost = base*.3*(q.left-1);
+    if (a.treasury < cost) return {ok:false, msg:`Acelerar custa ${fmt(cost)}.`}; a.treasury -= cost; q.left = 1; return {ok:true, msg:`Produção acelerada por ${fmt(cost)}: pronta no próximo turno.`};
+  }
+  function setSpec(aid, pid, spec){
+    const a = G.actors[aid], P = G.prov[pid]; if (!a || !P || P.o!==aid) return {ok:false, msg:'A província não é sua.'};
+    if (spec && !SPEC[spec]) return {ok:false, msg:'Especialização inválida.'}; if ((P.spec||null) === (spec||null)) return {ok:false, msg:'Já é esta.'};
+    const cost = Math.max(.05, a.inc*.5); if (a.treasury < cost) return {ok:false, msg:`Custa ${fmt(cost)}.`};
+    a.treasury -= cost; P.spec = spec || null; recalc(a); return {ok:true, msg: spec ? `${PM[pid].n} agora é ${SPEC[spec].n}.` : 'Especialização removida.'};
+  }
+  function setAutoRef(aid, v){ const a = G.actors[aid]; if (a) a.autoRef = !!v; return {ok:true, msg:''}; }
+  function startProject(aid, id){
+    const a = G.actors[aid], W = WONDERS[id]; if (!a || !W) return {ok:false, msg:'Projeto inválido.'};
+    if (a.proj && a.proj[id]) return {ok:false, msg:'Já concluído.'}; if (a.projq) return {ok:false, msg:'Já há um projeto em andamento.'};
+    if (a.tech < W.tech) return {ok:false, msg:`Requer tecnologia ${W.tech}.`};
+    const cost = Math.max(.1, a.inc*W.cost); if (a.treasury < cost) return {ok:false, msg:`Custa ${fmt(cost)}.`};
+    a.treasury -= cost; a.projq = {id, left:W.time}; log(`🏗️ ${a.name} iniciou o projeto nacional: ${W.ico} ${W.n} (${W.time} meses).`, 'build', [aid], a.human<0);
+    return {ok:true, msg:`Projeto iniciado: ${W.n}, conclui em ${W.time} meses.`};
+  }
+  function destroyBuilding(a, t){ for (const pid of a.prov){ const P = G.prov[pid], i = P.b.indexOf(t); if (i >= 0){ P.b.splice(i,1); if (P.bl) delete P.bl[t]; return pid; } } return null; }
   function takeLoan(aid, src){
     const a = G.actors[aid]; if (!a) return {ok:false, msg:'Sem nação.'};
     if ((a.cd.loan||0) > 0) return {ok:false, msg:`Novo empréstimo só em ${a.cd.loan} mês(es).`};
@@ -385,9 +427,10 @@ const Game = (function(){
   }
   function scan(){
     const pts = {}, loc = {}, cnt = {}, fuel = {}, upk = {};
-    for (const id of allLocs()){ const L = LOC(id), zn = isZone(id);
+    for (const id of allLocs()){ const L = LOC(id), zn = isZone(id), cvy = {};
+      for (const g of L.g) if (g.t==='cvy') cvy[g.o] = (cvy[g.o]||0) + g.n;
       for (const g of L.g){ const U = UNITS[g.t]; pts[g.o] = (pts[g.o]||0) + g.n*U.pts;
-        { let w = 1; const GA = G.actors[g.o]; if (GA && U.dom!=='A'){ if (zn) w = 1.15; else if (L.o!==g.o && !isFriendly(g.o, L.o)) w = 1 + Math.min(.5, Math.max(0, pdist(id, GA.capP)-10)*.025); } upk[g.o] = (upk[g.o]||0) + g.n*U.pts*w; } cnt[g.o] = (cnt[g.o]||0) + g.n; fuel[g.o] = (fuel[g.o]||0) + g.n*(U.fuel||0); (loc[g.o] = loc[g.o] || new Set()).add(id); } }
+        { let w = 1; const GA = G.actors[g.o]; if (GA && U.dom!=='A'){ if (zn) w = 1.15; else if (L.o!==g.o && !isFriendly(g.o, L.o)) w = 1 + Math.min(.5, Math.max(0, pdist(id, GA.capP)-10)*.025); w = 1 + (w-1)*Math.max(.2, 1 - .15*(cvy[g.o]||0)); } upk[g.o] = (upk[g.o]||0) + g.n*U.pts*w; } cnt[g.o] = (cnt[g.o]||0) + g.n; fuel[g.o] = (fuel[g.o]||0) + g.n*(U.fuel||0); (loc[g.o] = loc[g.o] || new Set()).add(id); } }
     return {pts, loc, cnt, fuel, upk};
   }
 
@@ -467,6 +510,7 @@ const Game = (function(){
     const b = a.bs; if (b){ m.inc += b.inc; m.tech += b.tech; m.est += b.stab; m.corr += b.corr; m.eco += b.grow; m.dip += b.dip; }
     if (typeof POL!=='undefined') POL.addMods(a, m);
     FISC.addMods(a, m);
+    if (a.proj) for (const w in a.proj) if (WONDERS[w]) add(WONDERS[w].fx, 1);
     return m;
   }
   function recalc(a, S){
@@ -474,7 +518,7 @@ const Game = (function(){
     a.bs = bsum(a);
     const g = GOVS[a.gov], m = mods(a);
     let gdp=0, pop=0;
-    a.prov.forEach(pid => { const P = G.prov[pid]; gdp += P.gdp*pmult(pid); pop += P.pop; });
+    a.prov.forEach(pid => { const P = G.prov[pid]; gdp += P.gdp*pmult(pid)*(P.spec==='com' ? 1.05 : 1); pop += P.pop; });
     const gpc = gdp*1e9/Math.max(1,pop);
     const corr = clamp(g.corr + m.corr, 0, .9);
     const ws = warsOf(a.id);
@@ -726,6 +770,7 @@ const Game = (function(){
   /* ---------- guerra ---------- */
   function casusBelli(a,t){
     const A=G.actors[a], T=G.actors[t];
+    if ((G.sec && G.sec[t]===a) || T.prov.some(pid => PM[pid].c===a && !G.actors[a].prov.includes(pid))) return 'Reunificação';
     if (T.infamy >= 35) return 'Agressor reconhecido (infâmia alta)';
     if (opinion(a,t) <= -60) return 'Rivalidade declarada';
     if (A.goal){ const p = endingProgress(a); if (p && p.missing && p.missing.some(c => T.prov.some(pid => PM[pid].c===c))) return 'Reivindicação histórica'; }
@@ -750,7 +795,7 @@ const Game = (function(){
     if (hasTr('alliance',a,t)){ breakTreaty(a,t,'alliance',true); A.infamy += 20; A.traitor += 1.5; addOp(t,a,-60); for (const id in G.actors) if (id!==a&&id!==t) addOp(id,a,-14); msg='🗡️ TRAIÇÃO! '; log(`🗡️ TRAIÇÃO: ${A.name} atacou seu próprio aliado ${T.name}!`, 'betray', [a,t]); }
     else if (hasTr('nap',a,t)){ breakTreaty(a,t,'nap',true); A.infamy += 12; A.traitor += 1; addOp(t,a,-45); for (const id in G.actors) if (id!==a&&id!==t) addOp(id,a,-9); msg='🗡️ Pacto quebrado! '; log(`🗡️ ${A.name} quebrou o pacto de não-agressão e atacou ${T.name}!`, 'betray', [a,t]); }
     else if (hasTr('trade',a,t)) breakTreaty(a,t,'trade',true);
-    A.infamy += cb ? 3 : 8;
+    A.infamy += cb==='Reunificação' ? 1 : cb ? 3 : 8;
     if (!cb && GOVS[A.gov].lib>=.7) A.stab -= 3;
     { const adjA = getAdj()[a];
       liveActors().forEach(x => { const id = x.id; if (id===a || id===t) return;
@@ -885,12 +930,15 @@ const Game = (function(){
     G.wars = G.wars.filter(w => w.att.length && w.def.length);
     ADJ = null;
   }
+  const polN = (a, pid) => G.prov[pid] ? G.prov[pid].g.filter(g => g.o===a.id && g.t==='pol').reduce((s,g)=>s+g.n,0) : 0;
+  function polCover(a){ const nc = a.prov.filter(p => PM[p].c!==a.id); if (!nc.length) return 0; return nc.reduce((s,p) => s + Math.min(1, polN(a,p)/2), 0)/nc.length; }
   function secede(from, cid){
     const F = G.actors[from]; if (!F) return null;
     const mine = F.prov.filter(p => PM[p].c===cid);
     if (!mine.length || mine.length >= F.prov.length) return null;
     F.prov = F.prov.filter(p => PM[p].c!==cid);
     if (!F.prov.includes(F.capP)) F.capP = F.prov[0];
+    G.sec = G.sec || {}; G.sec[cid] = from;
     const n = makeActor(cid); POL.initActor(n); ECO.initActor(n); n.prov = mine.slice(); n.capP = mine[0]; n.pp0 = F.pp0; n.inc0 = F.inc0;
     mine.forEach(p => { G.prov[p].o = cid; G.prov[p].since = G.turn; G.prov[p].g.forEach(g => { if (g.o===from) g.o = cid; }); });
     n.stab = 45; n.treasury = 5; n.tech = Math.max(1, F.tech-.5); n.pts0 = Math.max(3, F.pts0*.1);
@@ -1149,6 +1197,11 @@ const Game = (function(){
     a.treasury -= cost; a.unl['m_'+m] = 1; return {ok:true, msg:`${M.n} desbloqueado!`};
   }
   function disband(aid, loc, t, n){ const k = gTake(loc, aid, t, n, false); return {ok:k>0, msg:`${k} unidade(s) dispensada(s).`}; }
+  function rallyPoint(a, pid){
+    let best = null, bd = 1e9;
+    a.prov.forEach(p => { if (!PM[p].a.some(n => isHostile(a.id, n))) return; const d = pdist(pid, p); if (d < bd){ bd = d; best = p; } });
+    return best;
+  }
   function prodStep(){
     for (const pid in G.prov){ const P = G.prov[pid];
       if (P.cq){ if (--P.cq.left <= 0){ P.bl = P.bl || {};
@@ -1157,7 +1210,7 @@ const Game = (function(){
       if (P.q.length){ P.q.forEach(q => q.left--); const done = P.q.filter(q => q.left<=0); P.q = P.q.filter(q => q.left>0);
         done.forEach(q => { const a = G.actors[P.o]; if (!a) return;
           if (q.m){ a.mis[q.m] = (a.mis[q.m]||0) + q.n; if (a.human>=0) log(`🚀 ${q.n}× ${MISSILES[q.m].n} prontos para lançamento.`, 'build', [P.o]); }
-          else { gAdd(pid, P.o, q.t, q.n, G.turn); if (a.human>=0) log(`🪖 ${q.n}× ${UNITS[q.t].n} prontos em ${PM[pid].n}.`, 'build', [P.o]); } }); }
+          else { const dest = (a.autoRef && UNITS[q.t].dom==='L') ? rallyPoint(a, pid) : null; if (dest && dest!==pid) gAdd(pid, P.o, q.t, q.n, G.turn, dest); else gAdd(pid, P.o, q.t, q.n, G.turn); if (a.human>=0) log(`🪖 ${q.n}× ${UNITS[q.t].n} prontos em ${PM[pid].n}${dest&&dest!==pid?' — marchando para o front ('+PM[dest].n+')':''}.`, 'build', [P.o]); } }); }
       if (P.b.includes('recrutamento') && !PM[pid].a.some(n => isHostile(P.o, n)) && !isHostile(P.o, pid)){ const a = G.actors[P.o]; if (a && a.c && a.c.pts < a.c.manCap*.5 && a.c.pts < a.pts0*(warsOf(a.id).length?2.5:1.3)){ const dbl = DOCTRINES[a.doc] && DOCTRINES[a.doc].recruit ? 2 : 1; gAdd(pid, P.o, 'mil', Math.max(1, Math.round(a.pts0*.006))*dbl, G.turn); } }
     }
   }
@@ -1195,7 +1248,7 @@ const Game = (function(){
   function stabParts(a){
     const c = a.c || recalc(a), gov = GOVS[a.gov], m = c.m, inc = c.inc;
     const unm = (gov.unrest||1)*(DOCTRINES[a.doc]&&DOCTRINES[a.doc].imp ? 1-DOCTRINES[a.doc].imp : 1)*Math.max(.3, 1-(a.bs.cnt.policia||0)*.15);
-    const unrest = unm*a.prov.reduce((s,pid) => s + (PM[pid].c!==a.id ? Math.max(0, .9 - (G.turn-(a.sinceT[pid]||0))/90)*PM[pid].w : 0), 0);
+    const unrest = unm*a.prov.reduce((s,pid) => s + (PM[pid].c!==a.id ? Math.max(0, .9 - (G.turn-(a.sinceT[pid]||0))/90)*PM[pid].w*(1 - Math.min(.7, polN(a,pid)*.25)) : 0), 0);
     const debtPen = a.treasury<0 ? Math.min(20, -a.treasury/Math.max(inc,.01)*3) : 0;
     const shortPen = ((a.short.alimentos||0)*6 + (a.short.bens||0)*3)*(a.laws.reserva_estrategica ? .5 : 1);
     return [['Base', 45], ['Regime ('+gov.nome+')', gov.est*3], ['Leis, líderes, políticas e prédios', m.est], ['Aprovação do governo', (a.appr-50)*.12], ['Cansaço de guerra', -a.wear*.4], ['Guerras em andamento', -warsOf(a.id).length*(1.2+gov.lib*3)],
@@ -1203,7 +1256,7 @@ const Game = (function(){
   }
   function econStep(a){
     const c = a.c || recalc(a);
-    a.prov.forEach(pid => { const P = G.prov[pid]; P.gdp = Math.max(.001, P.gdp*(1+c.growth/12)); P.pop *= 1+ (clamp(.011*(1-c.gpc/70000), -.001, .02) + c.m.pop - (a.short.alimentos?.01*a.short.alimentos:0))/12; });
+    a.prov.forEach(pid => { const P = G.prov[pid]; P.gdp = Math.max(.001, P.gdp*(1+(c.growth + (P.spec==='ind' ? .006 : 0))/12)); P.pop *= 1+ (clamp(.011*(1-c.gpc/70000), -.001, .02) + c.m.pop - (a.short.alimentos?.01*a.short.alimentos:0))/12; });
     ECO.step(a);
     const inc = c.inc;
     const adm = inc*Math.min(.15, .02*Math.sqrt(a.prov.length));
@@ -1215,6 +1268,7 @@ const Game = (function(){
     if (a.treasury > inc*6){ const ex = (a.treasury - inc*6)*.05; a.treasury -= ex; a.fin.drain = ex; }
     if (a.treasury < -inc*6) cutArmy(a); else if (a.human>=0 && a.treasury < -inc*4 && G.turn%3===0) log(`⚠️ Dívida de ${a.name} em espiral: passando de 6 meses de receita, o Estado começará a dispensar as unidades mais caras. Corte gastos, peça um empréstimo ou imprima moeda.`, 'war', [a.id]);
     loanStep(a);
+    if (a.projq && --a.projq.left <= 0){ const W = WONDERS[a.projq.id]; a.proj = a.proj || {}; a.proj[a.projq.id] = 1; log(`🏛️ ${a.name} concluiu o projeto nacional: ${W.ico} ${W.n}!`, 'build', [a.id], a.human<0); a.projq = null; }
     const gov = GOVS[a.gov], m = c.m;
     const eff = clamp(.4 + c.gpc/40000, .4, 1.3);
     a.tech = Math.min(10, a.tech + Math.max(0, a.bud.tech*TECH_K*(gov.tech+m.tech-1)*eff/Math.pow(a.tech,TECH_EXP)));
@@ -1246,7 +1300,8 @@ const Game = (function(){
       if (rec.length){ secede(a.id, rec[rec.length-1]); a.stab += 10; }
       else { a.stab = 30; changeGov(a.id, pick(['junta','republica','oligarquia','tribal','comunismo','fascismo']), 'revolucao'); }
     }
-    if (a.stab < 30 && rnd() < .025){ const rec = nonCore(a); if (rec.length) secede(a.id, rec[rec.length-1]); }
+    if (a.stab < 30 && rnd() < .025*(1 - .7*polCover(a))){ const rec = nonCore(a); if (rec.length) secede(a.id, rec[rec.length-1]); }
+    else if (a.human>=0 && a.stab < 40 && G.turn%4===0 && nonCore(a).length) log(`⚠️ Risco de secessão em ${a.name}: a estabilidade está baixa e há territórios anexados. Estacione polícia de ocupação ou melhore a estabilidade.`, 'politics', [a.id]);
     if (a.vassalOf && G.actors[a.vassalOf]){
       const o = G.actors[a.vassalOf];
       if ((power(a) > power(o)*.55 && rnd()<.01) || (opinion(a.id,o.id) < -40 && rnd()<.01)){ a.vassalOf = null; log(`✊ ${a.name} se libertou da vassalagem de ${o.name}!`, 'politics', [a.id,o.id]); addOp(a.id,o.id,-30); }
@@ -1277,6 +1332,15 @@ const Game = (function(){
     {id:'crise_fin', w:1, cond:a=>a.treasury<0||a.c.growth<0, title:'Crise de crédito', text:a=>'Bancos quebram e o crédito seca.',
       ch:[{t:'Pacote de estímulo', d:'Custa 3 meses de receita; +1,5% de crescimento por 1 ano.', f:a=>{a.treasury-=a.inc*3; a.tm.push({k:'eco',v:.015,left:12,why:'Estímulo'}); return 'Estímulo aplicado.';}},
           {t:'Austeridade', d:'+2 meses de receita, −6 estabilidade.', f:a=>{a.treasury+=a.inc*2; a.stab-=6; return 'Cortes duros.';}}]},
+    {id:'acid_nuc', w:.5, cond:a=>(a.bs.cnt.usinanuclear||0)>0, title:'Acidente na usina nuclear', text:a=>'Uma falha no sistema de resfriamento ameaça uma usina nuclear.',
+      ch:[{t:'Contenção total', d:'Custa 4 meses de receita; −2 estabilidade.', f:a=>{ a.treasury-=a.inc*4; a.stab-=2; return 'Crise contida a tempo.'; }},
+          {t:'Abafar o caso', d:'−8 estabilidade, +6 infâmia; a usina é perdida.', f:a=>{ a.stab-=8; a.infamy+=6; destroyBuilding(a,'usinanuclear'); return 'A usina foi desativada e o caso vazou na imprensa.'; }}]},
+    {id:'acid_ref', w:.7, cond:a=>(a.bs.cnt.refinaria||0)>0, title:'Explosão em refinaria', text:a=>'Um incêndio atinge uma refinaria.',
+      ch:[{t:'Reconstruir', d:'Custa 2 meses de receita.', f:a=>{ a.treasury-=a.inc*2; return 'A refinaria voltou a operar.'; }},
+          {t:'Deixar para lá', d:'A refinaria é perdida; −2 estabilidade.', f:a=>{ a.stab-=2; destroyBuilding(a,'refinaria'); return 'A refinaria foi perdida.'; }}]},
+    {id:'acid_mina', w:.7, cond:a=>(a.bs.cnt.mina||0)>0, title:'Desabamento em mina', text:a=>'Uma galeria desabou numa mina e há operários soterrados.',
+      ch:[{t:'Resgate e indenização', d:'Custa 1,5 mês de receita; +2 estabilidade.', f:a=>{ a.treasury-=a.inc*1.5; a.stab+=2; return 'Resgate bem-sucedido.'; }},
+          {t:'Fechar a mina', d:'A mina é perdida; −3 estabilidade.', f:a=>{ a.stab-=3; destroyBuilding(a,'mina'); return 'A mina foi lacrada.'; }}]},
     {id:'greve', w:1.5, cond:a=>a.tx.renda>.2, title:'Greve geral', text:a=>'Sindicatos paralisam o país contra os impostos altos.',
       ch:[{t:'Reduzir imposto de renda', d:'Imposto de renda −5 pontos; estabilidade +4.', f:a=>{a.tx.renda=Math.max(.08,a.tx.renda-.05); a.tax=FISC.total(a); a.stab+=4; return 'Imposto reduzido.';}},
           {t:'Cortar a greve na força', d:'−3 estabilidade, +2 infâmia.', f:a=>{a.stab-=3; a.infamy+=2; return 'Greve esmagada.';}}]},
@@ -1341,6 +1405,7 @@ const Game = (function(){
     if (a.treasury < 0){ tech *= .6; inv *= .7; }
     else if (a.treasury > c.inc*10 && a.stab>45) inv += .05;
     FISC.ai(a, atW);
+    if (!a.projq && a.treasury > c.inc*30 && rnd() < .02){ const ok = Object.keys(WONDERS).filter(k => !(a.proj && a.proj[k]) && a.tech >= WONDERS[k].tech); if (ok.length) startProject(a.id, pick(ok)); }
     if (a.treasury < -c.inc*3 && !(a.cd.loan>0)) takeLoan(a.id, 'fmi');
     a.bud.mil = 0; a.bud.tech = clamp(tech,.02,.15); a.bud.inv = clamp(inv,.04,.2);
     if (a.cd.law<=0 && rnd()<.03){
@@ -1571,7 +1636,7 @@ const Game = (function(){
     fmt, fmtPop, clamp, nm, opinion, baseOp, mods, recalc, recalcAll, power, actorGdp, worldTotals, ctlProvs, ctlCountries, endingProgress, endingsFor, endingDef, checkEndings, randomGoalFor,
     diploEval, proposeTreaty, breakTreaty, sanction, liftSanction, sendAid, makeVassal, hasTr, alliesOf, atWar, warsOf, getAdj, reach,
     casusBelli, canDeclare, declareWar, answerCall, manualPeace, applyTerms, spyOp, SPY, nukeStrike, coupRisk,
-    takeLoan, lawChance, setLaw, changeGov, doAction, setBudget, fiscalPreset, setGoal, setAuto, loadState, applyPatch, ensurePool, appoint, swapRoles, refreshPool, fitScore, roleFx, ROLE_FIT, leaderName, titleOf, genLeader, eventInfo, resolveEvent, resolveTerms, pendingFor, acceptOffer, declineOffer,
+    takeLoan, upgradeUnits, upgradeUnitCost, mergeStacks, rush, setSpec, setAutoRef, startProject, lawChance, setLaw, changeGov, doAction, setBudget, fiscalPreset, setGoal, setAuto, loadState, applyPatch, ensurePool, appoint, swapRoles, refreshPool, fitScore, roleFx, ROLE_FIT, leaderName, titleOf, genLeader, eventInfo, resolveEvent, resolveTerms, pendingFor, acceptOffer, declineOffer,
     curActor, findPlayerActor, annex, secede, colorOf, log, tradeN, sanctionedBy, addOp, rnd,
     blv, canUpgrade, upgradeCost, upgradeBuilding, prospect, remFor, slotsOf, pmult, buildCost, canBuild, buildBuilding, demolish, trainCost, canTrain, trainUnit, disband, massBuild, planMove, moveTargets, moveUnits, gCount, isHostile, isFriendly, pdist, scan, transferProv, ppNow,
     unitAvail, unlockUnit, unlockCost, misAvail, misCost, canMakeMissile, makeMissile, unlockMissile, docCost, matFor,
