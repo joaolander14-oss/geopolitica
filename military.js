@@ -267,11 +267,13 @@ const MIL = (function(){
     const sa = {}, sd = {};
     for (const t in attMap) sa[t] = us(aid, t);
     defGroups.forEach(x => { sd[x.t] = us(x.o, x.t); });
-    const techOf = o => { const X = GG.actors[o]; return X ? (1+.12*(X.tech-1))*(1+((X.bs&&X.bs.mil)||0))*(X.short&&X.short.combustivel?.85:1) : 1; };
+    const techOf = o => { const X = GG.actors[o]; return X ? (1+.12*(X.tech-1))*(1+((X.bs&&X.bs.mil)||0))*armyCond(X).f : 1; };
     const tD = defGroups.length ? defGroups.reduce((s,x) => s + techOf(x.o)*x.n, 0)/Math.max(1, defGroups.reduce((s,x)=>s+x.n,0)) : 1;
     let tA = techOf(aid)*(hasRecon(attMap) ? 1.1 : 1);
     const sup = (from && !E_.isZone(from) && GG.prov[from] && !E_.isFriendly(aid, GG.prov[from].o) && !E_.atWar(aid, GG.prov[from].o)) ? .92 : (from && !E_.isZone(from) && GG.prov[from] && E_.atWar(aid, GG.prov[from].o) ? .92 : 1);
     tA *= sup;
+    if (from && !E_.isZone(from) && GG.actors[aid]){ const dc = E_.pdist(from, GG.actors[aid].capP); tA *= 1 - Math.min(.1, Math.max(0, dc-18)*.004); }   // linha de suprimento longa
+    if (isP && L.prep && L.prep.turn===GG.turn && L.prep.o===aid) tA *= 1 + L.prep.f;      // fogo preparatório
     let cerco = false, tD2 = tD;
     if (isP && defGroups.length && prOwnerHostile && E_.PM[loc].a.length && E_.PM[loc].a.every(n => { const o = GG.prov[n].o; return E_.atWar(defGroups[0].o, o); })){ tD2 = tD*.85; cerco = true; }
     const vA = {}, vD = {}; for (const t in attMap) vA[t] = vet(aid, t);
@@ -377,41 +379,86 @@ const MIL = (function(){
     return {ok:true, msg:'Ataque combinado! '+res.msg, battle:res};
   }
 
-  /* ---------- bombardeio (artilharia e navios) ---------- */
-  function bombardSources(aid, target){
+  /* ---------- bombardeio (artilharia com alcance real, munição, contrabateria e fogo preparatório) ---------- */
+  const ARTT = ['art','spg','mlrs'];
+  function bombardSources(aid, target, fromLoc){
     const E_ = Game, out = [];
     if (E_.isZone(target)) return out;
-    E_.PM[target].a.forEach(p => { if (E_.isHostile(aid,p)) return; const n = E_.gCount(p, aid, 'art', true) + E_.gCount(p, aid, 'tel', true); if (n) out.push({from:p, list:['art','tel'].map(t=>({t,n:E_.gCount(p,aid,t,true)})).filter(x=>x.n)}); });
-    (E_.PZ[target]||[]).forEach(z => { if (zoneBlocked(aid,z)) return; const lst = ['cru','bsh','des'].map(t=>({t,n:E_.gCount(z,aid,t,true)})).filter(x=>x.n); if (lst.length) out.push({from:z, list:lst}); });
+    const locs = fromLoc ? [fromLoc] : E_.allLocs().filter(id => !E_.isZone(id));
+    locs.forEach(p => { if (p===target || E_.isZone(p) || E_.isHostile(aid,p)) return; const L = E_.LOC(p); if (!L.g.some(x => x.o===aid && ARTT.includes(x.t))) return;
+      const d = E_.pdist(p, target);
+      const lst = ARTT.map(t => ({t, n:E_.gCount(p, aid, t, true)})).filter(x => x.n && d <= UNITS[x.t].rng);
+      if (lst.length) out.push({from:p, list:lst}); });
+    if (!fromLoc) (E_.PZ[target]||[]).forEach(z => { if (zoneBlocked(aid,z)) return; const lst = ['cru','bsh','des'].map(t=>({t,n:E_.gCount(z,aid,t,true)})).filter(x=>x.n); if (lst.length) out.push({from:z, list:lst}); });
     return out;
   }
-  function bombard(aid, target){
-    const E_ = Game, I_ = I(), GG = g();
+  function batteries(aid){
+    const E_ = Game, out = [];
+    E_.allLocs().forEach(p => { if (E_.isZone(p)) return; const L = E_.LOC(p); if (!L.g.some(x => x.o===aid && ARTT.includes(x.t))) return;
+      const list = ARTT.map(t => ({t, n:L.g.filter(x => x.o===aid && x.t===t).reduce((s,x)=>s+x.n,0), left:E_.gCount(p, aid, t, true)})).filter(x => x.n);
+      const rmax = Math.max(...list.filter(x => x.left).map(x => UNITS[x.t].rng), 0);
+      const targets = rmax ? PROVS.filter(q => q.id!==p && E_.isHostile(aid, q.id) && E_.pdist(p, q.id) <= rmax && E_.LOC(q.id).g.some(x => E_.atWar(aid, x.o))).map(q => ({id:q.id, d:E_.pdist(p,q.id), str:defStrength(aid, q.id)})).sort((x,y)=>x.d-y.d).slice(0,8) : [];
+      out.push({loc:p, list, rmax, targets}); });
+    return out;
+  }
+  function bombard(aid, target, opt){
+    opt = opt || {};
+    const E_ = Game, I_ = I(), GG = g(), A = GG.actors[aid];
     if (!E_.isHostile(aid, target)) return {ok:false, msg:'Alvo não é hostil.'};
-    const src = bombardSources(aid, target); if (!src.length) return {ok:false, msg:'Sem artilharia ou navios de bombardeio ao alcance.'};
+    const src = bombardSources(aid, target, opt.from); if (!src.length) return {ok:false, msg:opt.from ? 'Esta bateria não alcança o alvo (alcance em graus) ou já disparou.' : 'Sem artilharia ao alcance ou navios de bombardeio.'};
+    // munição
+    const ammoNeed = lst => { const nd = {}; lst.forEach(s => s.list.forEach(x => { const am = AMMO[x.t]; if (am) for (const r in am) nd[r] = (nd[r]||0) + am[r]*x.n; })); return nd; };
+    let nd = ammoNeed(src), f = 1; for (const r in nd) f = Math.min(f, (A.res[r]||0)/nd[r]);
+    if (f < .2) return {ok:false, msg:'Munição insuficiente: faltam '+Object.keys(nd).filter(r => (A.res[r]||0) < nd[r]*.2).join(', ')+' (aço/combustível). Produza ou compre no mercado.'};
+    if (f < 1) src.forEach(s => { s.list = s.list.map(x => AMMO[x.t] ? {t:x.t, n:Math.floor(x.n*f)} : x).filter(x => x.n > 0); });
+    const srcOk = src.filter(s => s.list.length); nd = ammoNeed(srcOk); ECO.consume(A, nd);
     const L = E_.LOC(target); const defG = L.g.filter(x => x.n>0 && E_.atWar(aid, x.o));
-    const att = {}; src.forEach(s => s.list.forEach(x => att[x.t] = (att[x.t]||0)+x.n));
-    // só quem tem fogo de longo alcance responde
-    const counter = defG.filter(x => UNITS[x.t].bomb || x.t==='tel');
+    const att = {}; srcOk.forEach(s => s.list.forEach(x => att[x.t] = (att[x.t]||0)+x.n));
+    const counter = defG.filter(x => UNITS[x.t].bomb);
     const ctx = buildCtx(aid, target, att, counter, 'land'); ctx.rounds = 2; ctx.firstA = false; ctx.firstD = false;
     const defMapAll = {}; defG.forEach(x => defMapAll[x.t] = (defMapAll[x.t]||0)+x.n);
-    // dano do bombardeio contra todos os defensores, resposta apenas da artilharia inimiga
     const sdAll = {}; defG.forEach(x => sdAll[x.t] = us(x.o, x.t));
     const fake = Object.assign({}, ctx, {sd: Object.assign({}, sdAll, ctx.sd)});
     const r = simulate(att, defMapAll, Object.assign(fake, {dbonus: ctx.dbonus*.8}), rnd);
-    // resposta: só a artilharia defende (restringe perdas atacantes)
     const counterN = counter.reduce((s,x)=>s+x.n,0);
     const attLost = {}; for (const t in att) attLost[t] = counterN ? att[t]-Math.max(0,r.att[t]||0) : 0;
-    const defLost = {}; for (const t in defMapAll) defLost[t] = defMapAll[t] - Math.max(0, r.def[t]||0);
+    let nAtt = 0, shS = 0; for (const t in att){ nAtt += att[t]; shS += att[t]*(UNITS[t].sh||1); } const shAvg = nAtt ? shS/nAtt : 1;
+    const defLost = {}; for (const t in defMapAll) defLost[t] = Math.min(defMapAll[t], Math.round((defMapAll[t] - Math.max(0, r.def[t]||0))*shAvg));
     for (const t in defLost){ let need = defLost[t]; for (const x of defG){ if (need<=0) break; if (x.t===t){ const k = Math.min(need, x.n); x.n -= k; need -= k; } } }
     L.g = L.g.filter(x => x.n>0);
-    // marcar como agido e aplicar perdas
-    src.forEach(s => s.list.forEach(x => { const lost = Math.round(x.n/att[x.t]*(attLost[x.t]||0)); I_.gTake(s.from, aid, x.t, x.n, true); I_.gAdd(s.from, aid, x.t, x.n-lost, GG.turn); }));
-    if (L.b.length && rnd() < .2){ const dead = L.b.splice(Math.floor(rnd()*L.b.length),1)[0]; }
+    srcOk.forEach(s => s.list.forEach(x => { const lost = Math.round(x.n/att[x.t]*(attLost[x.t]||0)); I_.gTake(s.from, aid, x.t, x.n, true); I_.gAdd(s.from, aid, x.t, x.n-lost, GG.turn); }));
+    // danos colaterais (MLRS e navios): prédios e economia da província
+    let coll = 0; for (const t in att) coll += (UNITS[t].coll||0)*att[t];
+    if (L.b.length && rnd() < Math.min(.7, .12 + coll*.03)){ const dead = L.b.splice(Math.floor(rnd()*L.b.length),1)[0]; if (L.bl) delete L.bl[dead]; }
+    if (coll && L.gdp) L.gdp *= 1 - Math.min(.02, coll*.0008);
+    // fogo preparatório: ataque por terra no mesmo turno ganha bônus
+    const dTot = Object.values(defMapAll).reduce((s,v)=>s+v,0) || 1, kTot = Object.values(defLost).reduce((s,v)=>s+v,0);
+    const prep = Math.min(.3, .06 + kTot/dTot*.4); L.prep = {o:aid, turn:GG.turn, f:prep};
+    // contrabateria: o defensor tenta localizar a origem do tiro e revidar no próximo turno
+    let cbMsg = '';
+    const dOwner = defG.length ? defG[0].o : L.o, DO = GG.actors[dOwner];
+    if (!opt.cb && DO && (counterN || L.b.includes('radar'))){
+      const chance = .2 + (L.b.includes('radar') ? .35 : 0) + (counterN ? .15 : 0);
+      const o = srcOk.find(s => !E_.isZone(s.from));
+      if (o && rnd() < chance){ GG.cbq = GG.cbq || []; GG.cbq.push({by:dOwner, tg:o.from, vs:aid, turn:GG.turn}); cbMsg = ' 📡 O inimigo localizou suas baterias e deve revidar.'; }
+    }
     const lst = o => Object.entries(o).filter(e=>e[1]>0).map(([t,n])=>n+UNITS[t].emo).join(' ') || 'nada';
-    const msg = `💥 Bombardeio em ${E_.lname(target)}: inimigo perdeu ${lst(defLost)}; você perdeu ${lst(attLost)}.`;
+    const msg = `${opt.cb ? '📡 Contrabateria' : '💥 Bombardeio'} em ${E_.lname(target)}: inimigo perdeu ${lst(defLost)}; você perdeu ${lst(attLost)}.${f<1?' (munição limitou os disparos)':''} 🔥 Ataque por terra neste turno: +${Math.round(prep*100)}%.${cbMsg}`;
     I_.log(msg, 'battle', [aid, L.o], GG.actors[aid].human<0 && !(GG.actors[L.o]&&GG.actors[L.o].human>=0));
     return {ok:true, msg};
+  }
+  function cbStep(){
+    const GG = g(), E_ = Game; const q = GG.cbq || []; GG.cbq = [];
+    q.forEach(e => { if (e.turn >= GG.turn) { GG.cbq.push(e); return; } if (!GG.actors[e.by] || !GG.actors[e.vs] || !E_.atWar(e.by, e.vs)) return;
+      if (!E_.LOC(e.tg).g.some(x => x.o===e.vs)) return; bombard(e.by, e.tg, {cb:true}); });
+  }
+  /* condição do exército: fome, combustível e desgaste de campanha */
+  function armyCond(X){
+    const parts = []; let f = 1; const GG = g();
+    const fd = (X.short && X.short.alimentos) || 0; if (fd > 0){ const k = 1 - .3*Math.min(1,fd); f *= k; parts.push(['Falta de rações', k-1]); }
+    if (X.short && X.short.combustivel){ f *= .85; parts.push(['Falta de combustível', -.15]); }
+    if (Game.warsOf(X.id).length){ const idle = GG.turn - (X.lastTrain||0); if (idle > 6){ const k = 1 - Math.min(.2, (idle-6)*.01); f *= k; parts.push(['Desgaste da campanha ('+idle+' meses sem reforços)', k-1]); } }
+    return {f, parts};
   }
 
   /* ---------- mísseis ---------- */
@@ -515,7 +562,7 @@ const MIL = (function(){
 
   /* ---------- ordens de marcha ---------- */
   function ordersStep(){
-    const E_ = Game, GG = g();
+    const E_ = Game, GG = g(); cbStep();
     for (const id of E_.allLocs()){ const L = E_.LOC(id);
       const keys = {}; L.g.forEach(x => { if (x.to && x.mv!==GG.turn) { const k = x.o+'>'+x.to; (keys[k] = keys[k] || {o:x.o, to:x.to, list:[]}).list.push({t:x.t, n:x.n}); } });
       for (const k in keys){ const o = keys[k]; if (!GG.actors[o.o]) continue;
@@ -676,5 +723,5 @@ const MIL = (function(){
   }
 
   return {STAT, retreatStep, us, planMove, moveTargets, moveUnits, fight, simulate, predict, combinedSources, combinedAttack, bombardSources, bombard,
-    launchers, canLaunch, launchTargets, launch, interceptChance, aiNuke, aiMissiles, ordersStep, orderArrows, ai, landPath, seaPath, cargoAt, seaN};
+    launchers, canLaunch, launchTargets, launch, interceptChance, batteries, armyCond, cbStep, aiNuke, aiMissiles, ordersStep, orderArrows, ai, landPath, seaPath, cargoAt, seaN};
 })();

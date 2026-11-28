@@ -28,7 +28,7 @@ const ECO = (function(){
   }
   function consumption(a){
     const c = a.c || Game.recalc(a); const o = {};
-    o.alimentos = c.pop/15e6; o.bens = c.pop/25e6*Math.min(2, c.gpc/10000+.3);
+    o.alimentos = c.pop/15e6 + (c.army||0)*1000*2/15e6; o.bens = c.pop/25e6*Math.min(2, c.gpc/10000+.3);
     o.combustivel = (c.fuel||0) + c.gdp/2000; o.eletronicos = c.gdp/3000; o.aco = c.gdp/4000; o.energia = c.gdp/3000;
     const cnt = a.bs && (a.bs.eff || a.bs.cnt) || {};
     for (const b in cnt){ const u = BUP[b]; if (!u) continue; for (const r in u) o[r] = (o[r]||0) + u[r]*cnt[b]; }

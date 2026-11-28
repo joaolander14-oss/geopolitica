@@ -348,14 +348,47 @@ const Game = (function(){
     return n - need;
   }
   function allLocs(){ return Object.keys(G.prov).concat(Object.keys(G.sea)); }
+  function cutArmy(a){
+    let need = (a.c ? a.c.pts : 0)*.04; if (need <= 0) return; const cut = {}, gs = [];
+    for (const id of allLocs()){ const L = LOC(id); L.g.forEach(g => { if (g.o===a.id && !UNITS[g.t].aura) gs.push([L, g]); }); }
+    gs.sort((x,y) => UNITS[y[1].t].pts - UNITS[x[1].t].pts);
+    for (const [L, g] of gs){ if (need <= 0) break; const k = Math.min(g.n, Math.ceil(need/UNITS[g.t].pts)); g.n -= k; need -= k*UNITS[g.t].pts; cut[g.t] = (cut[g.t]||0) + k; }
+    for (const id of allLocs()){ const L = LOC(id); if (L.g.some(g => g.n<=0)) L.g = L.g.filter(g => g.n>0); }
+    if (a.human >= 0){ const s = Object.entries(cut).map(([t,n]) => n+UNITS[t].emo).join(' '); if (s) log(`✂️ Falta de dinheiro: ${a.name} dispensou ${s} (as unidades mais caras primeiro).`, 'war', [a.id]); }
+  }
+  /* empréstimos: aliados ou "FMI" */
+  function takeLoan(aid, src){
+    const a = G.actors[aid]; if (!a) return {ok:false, msg:'Sem nação.'};
+    if ((a.cd.loan||0) > 0) return {ok:false, msg:`Novo empréstimo só em ${a.cd.loan} mês(es).`};
+    a.loans = a.loans || []; if (a.loans.length >= 3) return {ok:false, msg:'Muitos empréstimos em andamento.'};
+    const inc = Math.max(.01, a.inc||.01);
+    if (src === 'fmi'){
+      const amt = inc*6; a.loans.push({from:'fmi', left:24, pay:amt*1.2/24}); a.treasury += amt; a.stab = Math.max(0, a.stab-3); a.cd.loan = 24;
+      ['cultura','ambiente','habitacao','diplomacia','ajuda','subsidios'].forEach(k => { if (a.sp) a.sp[k] *= .6; });
+      log(`🏦 ${a.name} recebeu ${fmt(amt)} do FMI com condições de austeridade (cortes em gastos discricionários, −3 estabilidade).`, 'politics', [aid], a.human<0);
+      return {ok:true, msg:`FMI liberou ${fmt(amt)}. Parcelas de ${fmt(amt*1.2/24)}/mês por 24 meses; austeridade imposta.`};
+    }
+    const Lr = G.actors[src]; if (!Lr || Lr.out) return {ok:false, msg:'Credor inválido.'};
+    if (!hasTr('alliance', aid, src) && opinion(src, aid) < 30) return {ok:false, msg:`${Lr.name} não confia em você o bastante.`};
+    const amt = Math.min(inc*5, Math.max(0, Lr.treasury*.25)); if (amt < inc*.5) return {ok:false, msg:`${Lr.name} não tem folga de caixa.`};
+    Lr.treasury -= amt; a.treasury += amt; a.loans.push({from:src, left:24, pay:amt*1.1/24}); a.cd.loan = 18; addOp(aid, src, 8); addOp(src, aid, 4);
+    log(`🤝 ${Lr.name} emprestou ${fmt(amt)} a ${a.name} (juros de 10%, 24 meses).`, 'diplo', [aid, src], a.human<0 && Lr.human<0);
+    return {ok:true, msg:`${Lr.name} emprestou ${fmt(amt)}. Parcelas de ${fmt(amt*1.1/24)}/mês.`};
+  }
+  function loanStep(a){
+    if (!a.loans || !a.loans.length){ if (a.fin) a.fin.loan = 0; return; }
+    let paid = 0; a.loans.forEach(l => { a.treasury -= l.pay; paid += l.pay; if (l.from!=='fmi' && G.actors[l.from]) G.actors[l.from].treasury += l.pay; l.left--; });
+    a.loans = a.loans.filter(l => l.left > 0); if (a.fin) a.fin.loan = -paid;
+  }
   function scaleArmy(a, f){
     for (const id of allLocs()){ const L = LOC(id); L.g.forEach(g => { if (g.o===a.id){ const nn = g.n*f; g.n = Math.floor(nn) + (rnd() < nn-Math.floor(nn) ? 1 : 0); } }); L.g = L.g.filter(g => g.n>0); }
   }
   function scan(){
-    const pts = {}, loc = {}, cnt = {}, fuel = {};
-    for (const id of allLocs()){ const L = LOC(id);
-      for (const g of L.g){ const U = UNITS[g.t]; pts[g.o] = (pts[g.o]||0) + g.n*U.pts; cnt[g.o] = (cnt[g.o]||0) + g.n; fuel[g.o] = (fuel[g.o]||0) + g.n*(U.fuel||0); (loc[g.o] = loc[g.o] || new Set()).add(id); } }
-    return {pts, loc, cnt, fuel};
+    const pts = {}, loc = {}, cnt = {}, fuel = {}, upk = {};
+    for (const id of allLocs()){ const L = LOC(id), zn = isZone(id);
+      for (const g of L.g){ const U = UNITS[g.t]; pts[g.o] = (pts[g.o]||0) + g.n*U.pts;
+        { let w = 1; const GA = G.actors[g.o]; if (GA && U.dom!=='A'){ if (zn) w = 1.15; else if (L.o!==g.o && !isFriendly(g.o, L.o)) w = 1 + Math.min(.5, Math.max(0, pdist(id, GA.capP)-10)*.025); } upk[g.o] = (upk[g.o]||0) + g.n*U.pts*w; } cnt[g.o] = (cnt[g.o]||0) + g.n; fuel[g.o] = (fuel[g.o]||0) + g.n*(U.fuel||0); (loc[g.o] = loc[g.o] || new Set()).add(id); } }
+    return {pts, loc, cnt, fuel, upk};
   }
 
   /* ---------- log / tratados / opiniões ---------- */
@@ -452,10 +485,10 @@ const Game = (function(){
     growth = clamp(growth, -.12, .11);
     const inc = gdp/12*a.tax*FISC.yieldF(a)*(1+m.inc)*(1-.5*corr)*(a.stab<30?.8:1);
     S = S || scan();
-    const pts = S.pts[a.id]||0;
+    const pts = S.pts[a.id]||0, upts = (S.upk && S.upk[a.id]) || pts;
     const pp = Math.max(.002, a.pp0*Math.pow(Math.max(.2, inc/a.inc0), .8)*(1+.05*(a.tech-1)));
     const upm = Math.max(.5, 1 + (a.bs.upk||0));
-    a.c = {gp, gdp, pop, gpc, m, corr, growth, inc, pp, pts, army:pts*3.5, upkeep: pts*pp*.016*upm, ws:ws.length, fuel:(S.fuel&&S.fuel[a.id])||0,
+    a.c = {gp, gdp, pop, gpc, m, corr, growth, inc, pp, pts, army:pts*3.5, upkeep: upts*pp*.016*upm, upx: upts-pts, ws:ws.length, fuel:(S.fuel&&S.fuel[a.id])||0,
       power: pts*8*(1+.18*(a.tech-1))*(.7+.3*a.stab/100)*(1+a.bs.mil+m.mil*.5)*(a.short&&a.short.combustivel?.8:1), manCap: pop*.02/3500};
     a.inc = inc; a.army = pts*3.5;
     return a.c;
@@ -1070,7 +1103,7 @@ const Game = (function(){
     if (err) return {ok:false, msg:err};
     const cost = trainCost(a,t,n);
     if (a.treasury < cost) return {ok:false, msg:`Custa ${fmt(cost)}.`};
-    a.treasury -= cost; const mat = matFor(t,n); if (mat) ECO.consume(a, mat);
+    a.treasury -= cost; a.lastTrain = G.turn; const mat = matFor(t,n); if (mat) ECO.consume(a, mat);
     G.prov[pid].q.push({t, n, left: UNITS[t].dom==='S' ? 4 : UNITS[t].pts>=4 ? 3 : 2});
     return {ok:true, msg:`${n}× ${UNITS[t].n} em treinamento em ${PM[pid].n} (${fmt(cost)}).`, cost};
   }
@@ -1180,7 +1213,8 @@ const Game = (function(){
     FISC.monthly(a, c);
     a.fin.intr = FISC.interest(a);
     if (a.treasury > inc*6){ const ex = (a.treasury - inc*6)*.05; a.treasury -= ex; a.fin.drain = ex; }
-    if (a.treasury < -inc*6) scaleArmy(a, .96);
+    if (a.treasury < -inc*6) cutArmy(a); else if (a.human>=0 && a.treasury < -inc*4 && G.turn%3===0) log(`⚠️ Dívida de ${a.name} em espiral: passando de 6 meses de receita, o Estado começará a dispensar as unidades mais caras. Corte gastos, peça um empréstimo ou imprima moeda.`, 'war', [a.id]);
+    loanStep(a);
     const gov = GOVS[a.gov], m = c.m;
     const eff = clamp(.4 + c.gpc/40000, .4, 1.3);
     a.tech = Math.min(10, a.tech + Math.max(0, a.bud.tech*TECH_K*(gov.tech+m.tech-1)*eff/Math.pow(a.tech,TECH_EXP)));
@@ -1307,6 +1341,7 @@ const Game = (function(){
     if (a.treasury < 0){ tech *= .6; inv *= .7; }
     else if (a.treasury > c.inc*10 && a.stab>45) inv += .05;
     FISC.ai(a, atW);
+    if (a.treasury < -c.inc*3 && !(a.cd.loan>0)) takeLoan(a.id, 'fmi');
     a.bud.mil = 0; a.bud.tech = clamp(tech,.02,.15); a.bud.inv = clamp(inv,.04,.2);
     if (a.cd.law<=0 && rnd()<.03){
       if (atW && !a.laws.conscricao && !a.laws.exercito_prof) setLaw(a.id,'conscricao',true,true);
@@ -1455,7 +1490,7 @@ const Game = (function(){
   /* ---------- ações do jogador ---------- */
   const ACT = {
     mobilizar(a){ const cost=a.inc*1.5; if (a.cd.mob>0) return `Aguarde ${a.cd.mob} mês(es).`; if (a.treasury<cost) return `Custa ${fmt(cost)}.`;
-      const n = Math.max(2, Math.round(a.c.pts*.08)); if (a.c.pts+n > a.c.manCap) return 'Limite de mão de obra.'; a.treasury-=cost; { const Pq = G.prov[a.capP]; Pq.q.push({t:'mil', n:Math.round(n*1.5), left:2}); Pq.q.push({t:'inf', n:Math.round(n*.5), left:2}); } a.stab-=3; a.cd.mob=6; return `Mobilização decretada: milícias e infantaria ficam prontas na capital em 2 meses.`; },
+      const n = Math.max(2, Math.round(a.c.pts*.08)); if (a.c.pts+n > a.c.manCap) return 'Limite de mão de obra.'; a.treasury-=cost; a.lastTrain=G.turn; { const Pq = G.prov[a.capP]; Pq.q.push({t:'mil', n:Math.round(n*1.5), left:2}); Pq.q.push({t:'inf', n:Math.round(n*.5), left:2}); } a.stab-=3; a.cd.mob=6; return `Mobilização decretada: milícias e infantaria ficam prontas na capital em 2 meses.`; },
     propaganda(a){ const cost=a.inc*1; if (a.treasury<cost) return `Custa ${fmt(cost)}.`; a.treasury-=cost; a.stab+=5; a.appr+=5; return 'Campanha publicitária: +5 estabilidade.'; },
     infra(a){ const cost=a.inc*3; if (a.treasury<cost) return `Custa ${fmt(cost)}.`; if (a.tm.some(t=>t.why==='Infraestrutura')) return 'Programa já em andamento.'; a.treasury-=cost; a.tm.push({k:'eco',v:.007,left:24,why:'Infraestrutura'}); return 'Obras: +0,7% crescimento por 2 anos.'; },
     expurgo(a){ if (a.leaders.defesa.loyal>=95) return 'Já são leais.'; const cost=a.inc*1.5; if (a.treasury<cost) return `Custa ${fmt(cost)}.`; a.treasury-=cost; a.leaders.defesa.loyal=Math.min(100,a.leaders.defesa.loyal+20); a.stab-=2; return 'Lealdade militar +20.'; },
@@ -1536,7 +1571,7 @@ const Game = (function(){
     fmt, fmtPop, clamp, nm, opinion, baseOp, mods, recalc, recalcAll, power, actorGdp, worldTotals, ctlProvs, ctlCountries, endingProgress, endingsFor, endingDef, checkEndings, randomGoalFor,
     diploEval, proposeTreaty, breakTreaty, sanction, liftSanction, sendAid, makeVassal, hasTr, alliesOf, atWar, warsOf, getAdj, reach,
     casusBelli, canDeclare, declareWar, answerCall, manualPeace, applyTerms, spyOp, SPY, nukeStrike, coupRisk,
-    lawChance, setLaw, changeGov, doAction, setBudget, fiscalPreset, setGoal, setAuto, loadState, applyPatch, ensurePool, appoint, swapRoles, refreshPool, fitScore, roleFx, ROLE_FIT, leaderName, titleOf, genLeader, eventInfo, resolveEvent, resolveTerms, pendingFor, acceptOffer, declineOffer,
+    takeLoan, lawChance, setLaw, changeGov, doAction, setBudget, fiscalPreset, setGoal, setAuto, loadState, applyPatch, ensurePool, appoint, swapRoles, refreshPool, fitScore, roleFx, ROLE_FIT, leaderName, titleOf, genLeader, eventInfo, resolveEvent, resolveTerms, pendingFor, acceptOffer, declineOffer,
     curActor, findPlayerActor, annex, secede, colorOf, log, tradeN, sanctionedBy, addOp, rnd,
     blv, canUpgrade, upgradeCost, upgradeBuilding, prospect, remFor, slotsOf, pmult, buildCost, canBuild, buildBuilding, demolish, trainCost, canTrain, trainUnit, disband, massBuild, planMove, moveTargets, moveUnits, gCount, isHostile, isFriendly, pdist, scan, transferProv, ppNow,
     unitAvail, unlockUnit, unlockCost, misAvail, misCost, canMakeMissile, makeMissile, unlockMissile, docCost, matFor,

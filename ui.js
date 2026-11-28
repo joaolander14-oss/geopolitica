@@ -424,7 +424,7 @@ const UI = (function(){
   function netParts(a){
     const c = a.c, f = a.fin, proj = !f;
     const F = f || {inc:c.inc, pub:FISC.pubTotal(a)*c.inc, tech:a.bud.tech*c.inc, inv:a.bud.inv*c.inc, upk:c.upkeep, adm:adminOf(a), drain:0, trade:0};
-    const rows = [['Arrecadação de impostos', F.inc], ['Serviços públicos (16 áreas)', -F.pub], ['Dinheiro impresso', F.print||0], ['Juros da dívida', -(F.intr||0)], ['Inflação sobre o caixa', F.infl||0], ['Pesquisa', -F.tech], ['Investimento', -F.inv], ['Manutenção das tropas', -F.upk], ['Administração do Estado', -F.adm], ['Comércio de recursos (vendas − compras)', F.trade||0], ['Gastos ociosos / inflação do caixa', -F.drain]];
+    const rows = [['Arrecadação de impostos', F.inc], ['Serviços públicos (16 áreas)', -F.pub], ['Dinheiro impresso', F.print||0], ['Juros da dívida', -(F.intr||0)], ['Inflação sobre o caixa', F.infl||0], ['Parcelas de empréstimos', F.loan||0], ['Pesquisa', -F.tech], ['Investimento', -F.inv], ['Manutenção das tropas', -F.upk], ['Administração do Estado', -F.adm], ['Comércio de recursos (vendas − compras)', F.trade||0], ['Gastos ociosos / inflação do caixa', -F.drain]];
     const sum = rows.reduce((s,r)=>s+r[1],0);
     const real = a.net !== undefined ? a.net : sum, other = real - sum;
     if (Math.abs(other) > Math.max(.01, Math.abs(real)*.02)) rows.push(['Outros (prédios, ajuda, acordos, vassalagem…)', other]);
@@ -567,6 +567,7 @@ const UI = (function(){
     <div class="sl eco" title="Juros altos esfriam a inflação mas freiam o crescimento e encarecem a dívida. Juros baixos estimulam, mas aquecem os preços."><label>Taxa de juros</label><input type="range" min="0" max="250" value="${Math.round(a.cb.rate*1000)}" data-sl="cb.rate" data-sc="1000"><output>${tenths(a.cb.rate)}</output></div>
     <div class="sl eco" title="Imprimir dinheiro: a cada mês entra essa fração da receita no caixa, mas a inflação dispara."><label>🖨️ Imprimir moeda</label><input type="range" min="0" max="300" value="${Math.round(a.cb.print*1000)}" data-sl="cb.print" data-sc="1000"><output>${tenths(a.cb.print)}</output></div>
     ${bankPanel(a)}
+    ${loanHtml(a)}
     <div class="small muted">Meta: inflação entre 1% e 4,5%. Acima de 5% o povo reclama; acima de 8% o crescimento sofre; deflação (preços caindo) trava consumo e encarece as dívidas. Corte juros e use subsídios contra a deflação; suba juros, pare de imprimir e corte déficits contra a inflação.</div>`;
   }
   function histChart(a){
@@ -577,6 +578,11 @@ const UI = (function(){
     const [il, ih] = rg(inf), [tl, th] = rg(tr), [rl, rh] = rg(rt);
     return `<svg viewBox="0 0 ${W} ${H}" style="width:100%;max-width:420px;background:#0e1822;border-radius:6px">${line(0,'#e0b44a',il,ih)}${line(1,'#5db3c9',tl,th)}${line(2,'#d9473f',rl,rh)}</svg>
       <div class="small"><span style="color:#e0b44a">━ inflação ${il.toFixed(1)}…${ih.toFixed(1)}%</span> · <span style="color:#5db3c9">━ tesouro/dívida ${fmt(tl)}…${fmt(th)}</span> · <span style="color:#d9473f">━ juros ${rl.toFixed(1)}…${rh.toFixed(1)}%</span></div>`;
+  }
+  function loanHtml(a){
+    const ls = a.loans || [], cd = a.cd.loan || 0, allies = Game.liveActors().filter(x => x.id!==a.id && (Game.hasTr('alliance', a.id, x.id) || Game.opinion(x.id, a.id) >= 30)).sort((x,y) => y.treasury-x.treasury).slice(0,5);
+    return `<div class="card" style="margin:8px 0"><div class="small">💳 <b>Empréstimos</b> ${ls.length ? '— em andamento: '+ls.map(l => `${l.from==='fmi'?'FMI':Game.nm(l.from)} (${fmt(l.pay)}/mês · ${l.left} meses)`).join(', ') : '— nenhum'}${cd?` · <span class="muted">novo pedido em ${cd} meses</span>`:''}</div>
+      <div class="row" style="flex-wrap:wrap;margin-top:5px"><button class="small" data-a="loan" data-l="fmi" ${cd?'disabled':''} title="6 meses de receita; devolve 120% em 24 parcelas; impõe austeridade e −3 de estabilidade">🏦 Pedir ao FMI</button>${allies.map(x => `<button class="small" data-a="loan" data-l="${x.id}" ${cd?'disabled':''} title="Empréstimo com 10% de juros (caixa do credor: ${fmt(x.treasury)})">🤝 ${x.name}</button>`).join('')}</div></div>`;
   }
   function bankPanel(a){
     const t = a.itarget === undefined ? a.infl : a.itarget, r = a.cb.rate, pos = r > .05 ? '🔒 apertando (juros altos)' : r < .03 ? '🔓 afrouxando (juros baixos)' : '⚖️ neutra';
@@ -636,11 +642,21 @@ const UI = (function(){
   }
 
   /* ----- Militar ----- */
+  function sustHtml(a){
+    const c = a.c, inc = Math.max(.01, c.inc), pp = c.upkeep > 0 && c.pts > 0 ? c.upkeep/(c.pts + (c.upx||0)) : 0;
+    const sust = pp > 0 ? inc*.30/pp : c.pts, r = c.pts/Math.max(1,sust), rm = c.pts/Math.max(1,c.manCap), cond = MIL.armyCond(a), up = c.upkeep/inc;
+    const lvl = Math.max(r, rm*.9), col = lvl < .8 ? 'var(--ok)' : lvl < 1.05 ? 'var(--ac)' : 'var(--bad)';
+    const msg = a.treasury < -inc*4 ? '🔴 Espiral de dívida: o Estado já está cortando unidades.' : lvl >= 1.05 ? '🟠 Superextensão: o exército custa mais do que a economia aguenta.' : lvl >= .8 ? '🟡 Perto do limite sustentável.' : '🟢 Sustentável.';
+    return `<h3>🩺 Sustentabilidade militar</h3><div class="card"><div class="small">${msg}</div>${bar(Math.min(150,lvl*100), 150, col)}
+      <div class="small muted">Pontos ${Math.round(c.pts)} · sustentável pela receita (≤30%) ~${Math.round(sust)} · mão de obra ${Math.round(c.manCap)} · manutenção ${fmt(c.upkeep)}/mês (${Math.round(up*100)}% da receita)${c.upx>.05?` · <b>+${fmt(c.upx*(c.upkeep/Math.max(.01,c.pts+c.upx)))} por tropas longe de casa</b>`:''}</div>
+      <div class="small">Condição do exército: <b class="${cond.f<.97?'bad':'ok'}">×${cond.f.toFixed(2)}</b>${cond.parts.map(p => ` · <span class="bad">${p[0]} ${Math.round(p[1]*100)}%</span>`).join('') || ' · <span class="ok">sem penalidades</span>'}</div>
+      <div class="small muted">Rações: cada soldado come mais que um civil; se faltar comida, as tropas lutam pior. Tropas muito longe da capital custam mais e atacam com menos eficácia. Guerra longa sem recrutar reforços gasta a tropa.</div></div>`;
+  }
   function tabMilitar(a){
     const c = a.c, ut = myUnitTotals(a);
     const rank = Game.liveActors().sort((x,y)=>Game.power(y)-Game.power(x));
     const pos = rank.findIndex(x=>x.id===a.id)+1;
-    let h = `<h3>Forças armadas</h3><div class="grid">
+    let h = sustHtml(a) + `<h3>Forças armadas</h3><div class="grid">
       <div class="card"><div class="l">Unidades</div><div class="v">${ut.n.toLocaleString('pt-BR')}</div><div class="small muted">${Math.round(c.pts)} pontos · limite ${Math.round(c.manCap)}</div></div>
       <div class="card"><div class="l">Poder militar</div><div class="v">${Math.round(Game.power(a)).toLocaleString('pt-BR')}</div><div class="small muted">#${pos} do mundo</div></div>
       <div class="card"><div class="l">Tecnologia militar</div><div class="v">${a.tech.toFixed(2)}</div><div class="small muted">+${Math.round((a.tech-1)*12)}% de eficácia em combate</div></div>
@@ -1007,6 +1023,7 @@ const UI = (function(){
     switch (d.a){
       case 'sel': { const p = toProv(d.id); if (p){ S.sel = p; S.tab = 'prov'; if (S.k<5) focusOn(p, 1.4); renderAll(); } return; }
       case 'tab': S.tab = d.t; renderAll(); return;
+      case 'loan': toast(Game.takeLoan(a.id, d.l).msg, 5000); break;
       case 'fpre': Game.fiscalPreset(a.id, d.n); toast('Pacote aplicado: '+FISC.presets[d.n].n, 3000); renderAll(); return;
       case 'goalvo': S.tab = 'alvo'; renderAll(); return;
       case 'scrB': showBuildScreen(); return;
@@ -1129,6 +1146,17 @@ const UI = (function(){
     modal(h, 'wide');
     const sel = $('#dRes'); if (sel) sel.onchange = () => { const r = sel.value; $('#dP').value = ($('#dDir').value==='sell' ? ECO.priceSell(a,r) : ECO.priceBuy(a,r)).toFixed(3); };
   }
+  function showArtScreen(){
+    const a = me(); if (!a) return; modalKind = 'screen';
+    const bs = MIL.batteries(a.id), aco = a.res.aco || 0;
+    const tot = bs.reduce((s,b) => s + b.list.reduce((q,x) => q + x.n, 0), 0), rdy = bs.reduce((s,b) => s + b.list.reduce((q,x) => q + x.left, 0), 0);
+    let h = `<h2>💥 Artilharia — ${a.name}</h2><div class="row"><span class="small muted">Alcance em graus (distância real entre províncias): artilharia ${UNITS.art.rng}°, autopropulsada ${UNITS.spg.rng}°, MLRS ${UNITS.mlrs.rng}°. Cada disparo consome aço (e combustível, no MLRS). Bombardear antes de atacar dá <b>fogo preparatório</b> (+ataque no mesmo turno). O inimigo pode localizar sua bateria (radar ou contrabateria) e revidar no turno seguinte.</span><button class="small" id="artClose">Fechar</button></div>
+    <div class="chips"><span>🔩 Aço: <b class="${aco<1?'bad':''}">${aco.toFixed(2)}</b></span><span>⛽ Combustível: <b>${(a.res.combustivel||0).toFixed(1)}</b></span><span>💥 Baterias prontas: <b>${rdy}</b> / ${tot}</span></div>
+    <h3>Baterias (${bs.length})</h3><div style="max-height:56vh;overflow:auto">${bs.map(b => `<div class="law"><div><b>${Game.lname(b.loc)}</b> <span class="small muted">· ${b.list.map(x => `${UNITS[x.t].ico} ${UNITS[x.t].n} ×${x.n} <span class="${x.left?'ok':'bad'}">(${x.left?x.left+' pronta(s)':'já disparou'})</span>`).join(' · ')}</span></div>
+      <div class="chips">${b.targets.length ? b.targets.map(t => `<button class="small danger" data-artfire="${b.loc}|${t.id}" title="${t.d.toFixed(1)}° de distância">🎯 ${Game.lname(t.id)} <span class="muted">(${t.d.toFixed(1)}° · inimigo ~${Math.round(t.str)})</span></button>`).join('') : `<span class="small muted">${b.rmax ? 'Nenhum alvo inimigo ao alcance.' : 'Todas já dispararam neste turno.'}</span>`}</div></div>`).join('') || '<div class="muted">Você não tem artilharia. Recrute em províncias com Quartel (comum) ou Blindados (autopropulsada, MLRS).</div>'}</div>`;
+    modal(h, 'wide');
+    const c = $('#artClose'); if (c) c.onclick = () => { closeModal(); modalKind = null; renderAll(); };
+  }
   function showMisScreen(){
     const a = me(); if (!a) return;
     modalKind = 'screen';
@@ -1205,6 +1233,7 @@ const UI = (function(){
     const sd = t.closest('[data-slot-del]'); if (sd){ Store.del(+sd.dataset.slotDel); showSlots(); return; }
     if (t.closest('[data-export]')){ exportFile(); return; }
     if (t.closest('[data-import]')){ importFile(); return; }
+    const af = t.closest('[data-artfire]'); if (af){ const [lo, tg] = af.dataset.artfire.split('|'); const r = MIL.bombard(a0.id, tg, {from:lo}); toast(r.msg, 5600); Game.recalcAll(); renderTop(); showArtScreen(); return; }
     const lc = t.closest('[data-launch]'); if (lc){ startMissile(lc.dataset.m, lc.dataset.launch); return; }
     const ul = t.closest('[data-unl]'); if (ul){ toast(Game.unlockUnit(a0.id, ul.dataset.unl).msg); renderTop(); showUnlockScreen(); return; }
     const um = t.closest('[data-unlm]'); if (um){ toast(Game.unlockMissile(a0.id, um.dataset.unlm).msg); renderTop(); showUnlockScreen(); return; }
@@ -1215,7 +1244,7 @@ const UI = (function(){
     if (t.closest('#ngGo')) startFromSetup();
   });
   ov.addEventListener('mousedown', e => { if (e.target===ov && modalKind==='screen'){ closeModal(); modalKind=null; renderAll(); } });
-  $('#bBuild').onclick = showBuildScreen; $('#bTroops').onclick = showTroopsScreen; $('#bRes').onclick = showResScreen; $('#bMis').onclick = showMisScreen;
+  $('#bBuild').onclick = showBuildScreen; $('#bTroops').onclick = showTroopsScreen; $('#bRes').onclick = showResScreen; $('#bMis').onclick = showMisScreen; $('#bArt').onclick = showArtScreen;
 
 
   /* ---------- salvar/carregar em vários slots (gzip) + exportar/importar arquivo ---------- */

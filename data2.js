@@ -11,7 +11,7 @@ const UNITS = {
   inf: {n:'Infantaria',          ico:'🪖', dom:'L', a:[4,0,0], d:[6,0,0], hp:7,  crit:.05, mv:1, pts:1,   b:'quartel',   tech:1, d_:'A espinha dorsal do exército. Defende bem.'},
   mar: {n:'Fuzileiros navais',   ico:'🥾', dom:'L', a:[7,0,0], d:[3,0,0], hp:7,  crit:.05, mv:1, pts:2.3, b:'quartel',   tech:4, stealth:1, amph:1, vs:{inf:1,mil:1}, mat:{aco:1}, d_:'Invisíveis até a batalha; sem penalidade em desembarques; +1 contra infantaria.'},
   tnk: {n:'Tanque',              ico:'🛡️', dom:'L', a:[8,0,0], d:[4,0,0], hp:7,  crit:.05, mv:2, pts:1.7, b:'blindados', tech:3, coll:2, mat:{aco:1,pecas:1}, fuel:.05, d_:'Ataque forte, anda 2 províncias por turno.'},
-  art: {n:'Artilharia',          ico:'💥', dom:'L', a:[6,0,0], d:[2,0,0], hp:5,  crit:.10, mv:1, pts:1.4, b:'quartel',   tech:2, bomb:1, mat:{aco:1}, d_:'Pode bombardear províncias vizinhas sem se mover.'},
+  art: {n:'Artilharia',          ico:'💥', dom:'L', a:[6,0,0], d:[2,0,0], hp:5,  crit:.10, mv:1, pts:1.4, b:'quartel',   tech:2, bomb:1, rng:4.5, sh:1, mat:{aco:1}, d_:'Pode bombardear províncias vizinhas sem se mover.'},
   aa:  {n:'Antiaérea',           ico:'🎯', dom:'L', a:[1,8,0], d:[3,11,0],hp:7,  crit:.05, mv:1, pts:2.6, b:'quartel',   tech:3, mat:{aco:1,eletronicos:1}, d_:'+8 de defesa contra aviões; intercepta mísseis.'},
   tel: {n:'Lançador de mísseis', ico:'🚀', dom:'L', a:[2,0,0], d:[1,0,0], hp:5,  crit:0,   mv:1, pts:3,   b:'blindados', tech:5, launcher:1, mat:{aco:1,eletronicos:2}, fuel:.03, d_:'Lança mísseis táticos, de cruzeiro, antinavio e hipersônicos.'},
   htk: {n:'Tanque pesado',       ico:'🦏', dom:'L', a:[11,0,0],d:[7,0,0], hp:10, crit:.05, mv:1, pts:3,   b:'blindados', tech:6, rare:1, coll:3, mat:{aco:2,pecas:1,ligas:1}, fuel:.08, d_:'Raro. Fortaleza sobre esteiras.'},
@@ -21,7 +21,7 @@ const UNITS = {
   gur: {n:'Gurkhas',             ico:'🔪', dom:'L', a:[7,0,0], d:[7,0,0], hp:8,  crit:.15, mv:1, pts:2,   b:'quartel',   tech:3, rare:1, only:['NPL','GB1','IND'], d_:'Raro (Nepal, Reino Unido, Índia). Infantaria de elite.'},
   leg: {n:'Legião Estrangeira',  ico:'🎗️', dom:'L', a:[6,0,0], d:[6,0,0], hp:8,  crit:.10, mv:1, pts:1.8, b:'quartel',   tech:3, rare:1, only:['FR1'], amph:1, d_:'Rara (França). Veteranos que desembarcam sem penalidade.'},
   mec: {n:'Infantaria mecanizada', ico:'🚙', dom:'L', a:[6,0,0], d:[6,0,0], hp:8, crit:.05, mv:2, pts:1.7, b:'blindados', tech:4, mat:{aco:1,pecas:1}, fuel:.03, d_:'Infantaria blindada rápida: anda 2 províncias.'},
-  mlrs:{n:'Lança-foguetes (MLRS)', ico:'🎇', dom:'L', a:[7,0,0], d:[1,0,0], hp:5, crit:.10, mv:1, pts:2.2, b:'blindados', tech:5, bomb:1, coll:2, mat:{aco:1,eletronicos:1}, fuel:.03, d_:'Salvas devastadoras; pode bombardear sem avançar.'},
+  mlrs:{n:'Lança-foguetes (MLRS)', ico:'🎇', dom:'L', a:[7,0,0], d:[1,0,0], hp:5, crit:.10, mv:1, pts:2.2, b:'blindados', tech:5, bomb:1, coll:2, rng:8, sh:1.3, mat:{aco:1,eletronicos:1}, fuel:.03, d_:'Salvas devastadoras; pode bombardear sem avançar.'},
   adm: {n:'Defesa antimísseis',  ico:'🔆', dom:'L', a:[0,6,0], d:[2,10,0], hp:6, crit:0, mv:1, pts:3, b:'blindados', tech:7, mislint:.14, mat:{aco:1,chips:1,eletronicos:1}, fuel:.02, d_:'Cada unidade aumenta em 14% a chance de interceptar mísseis na província (até 60%).'},
   jun: {n:'Guerreiros de Selva', ico:'🌴', dom:'L', a:[6,0,0], d:[6,0,0], hp:8, crit:.10, mv:1, pts:1.6, b:'quartel', tech:2, rare:1, only:['BRA'], d_:'Raro (Brasil). Mestres da floresta: +40% em terreno florestal.'},
   spz: {n:'Spetsnaz',            ico:'🐻', dom:'L', a:[7,0,0], d:[4,0,0], hp:7, crit:.25, mv:2, pts:3, b:'quartel', tech:4, rare:1, only:['RUS'], stealth:1, vs:{gen:12}, d_:'Raro (Rússia). Furtivos, letais contra comandantes.'},
@@ -32,7 +32,7 @@ const UNITS = {
   par: {n:'Paraquedistas',         ico:'🪂', dom:'L', a:[6,0,0], d:[4,0,0], hp:7, crit:.10, mv:1, pts:2.1, b:'quartel', tech:4, amph:1, d_:'Infantaria aerotransportada: sem penalidade em desembarques.'},
   apc: {n:'Transporte blindado (APC)', ico:'🚐', dom:'L', a:[4,0,0], d:[5,0,0], hp:7, crit:.05, mv:3, pts:1.5, b:'blindados', tech:3, mat:{aco:1,pecas:1}, fuel:.03, d_:'Muito móvel: anda 3 províncias por turno.'},
   td:  {n:'Caça-tanques',          ico:'🎯', dom:'L', a:[8,0,0], d:[3,0,0], hp:6, crit:.10, mv:2, pts:2, b:'blindados', tech:4, vs:{tnk:4,htk:4,mec:3,apc:3}, mat:{aco:1,pecas:1}, fuel:.04, d_:'+4 de ataque contra blindados.'},
-  spg: {n:'Artilharia autopropulsada', ico:'💢', dom:'L', a:[7,0,0], d:[2,0,0], hp:6, crit:.10, mv:2, pts:2, b:'blindados', tech:4, bomb:1, mat:{aco:1,pecas:1}, fuel:.03, d_:'Artilharia móvel: bombardeia e acompanha os blindados.'},
+  spg: {n:'Artilharia autopropulsada', ico:'💢', dom:'L', a:[7,0,0], d:[2,0,0], hp:6, crit:.10, mv:2, pts:2, b:'blindados', tech:4, bomb:1, rng:3.5, sh:1.05, mat:{aco:1,pecas:1}, fuel:.03, d_:'Artilharia móvel: bombardeia e acompanha os blindados.'},
   saa: {n:'Antiaérea móvel',       ico:'🛰️', dom:'L', a:[2,9,0], d:[3,12,0], hp:7, crit:.05, mv:2, pts:3, b:'blindados', tech:5, mat:{aco:1,eletronicos:2}, fuel:.03, d_:'Antiaérea sobre esteiras: +9 contra aviões e anda 2 províncias.'},
   gdn: {n:'Guarda nacional',       ico:'🏛️', dom:'L', a:[2,0,0], d:[6,0,0], hp:7, crit:0, mv:1, pts:.7, b:'quartel', tech:2, d_:'Barata, excelente defensora de território.'},
   /* ---- aéreas ---- */
@@ -79,6 +79,8 @@ const MISSILES = {
   nuclear:   {n:'Míssil nuclear',       ico:'☢️', rng:400, dmg:0,   dom:[1,1,1], tech:5, pts:10,  mat:{uranio:4,eletronicos:2,chips:1,titanio:2}, lau:['silo','ssbn','stl','bmb'], nuke:1, d:'Devastação total. O mundo inteiro reagirá.'}
 };
 const MIS_ORDER = Object.keys(MISSILES);
+/* munição por unidade e disparo (consome estoque do país) */
+const AMMO = {art:{aco:.012}, spg:{aco:.012}, mlrs:{aco:.025, combustivel:.01}};
 /* ---- recursos (estilo Rise of Nations) ---- */
 const RESOURCES = {
   alimentos:{n:'Alimentos', ico:'🌾', p:.4,  raw:1}, petroleo:{n:'Petróleo', ico:'🛢️', p:.8, raw:1}, carvao:{n:'Carvão', ico:'⚫', p:.3, raw:1},
