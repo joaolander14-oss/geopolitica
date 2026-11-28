@@ -272,12 +272,13 @@ const MIL = (function(){
     defGroups.forEach(x => { sd[x.t] = us(x.o, x.t); });
     const techOf = o => { const X = GG.actors[o]; return X ? (1+.12*(X.tech-1))*(1+((X.bs&&X.bs.mil)||0))*armyCond(X).f : 1; };
     const tD = defGroups.length ? defGroups.reduce((s,x) => s + techOf(x.o)*x.n, 0)/Math.max(1, defGroups.reduce((s,x)=>s+x.n,0)) : 1;
+    const tb = (o, k) => { const A = GG.actors[o]; if (!A || !A.techs) return 0; let s = 0; for (const id in A.techs){ const T = TECHBY[id]; if (T && T[k]) s += T[k]; } return s; };
     let tA = techOf(aid)*(hasRecon(attMap) ? 1.1 : 1);
     const sup = (from && !E_.isZone(from) && GG.prov[from] && !E_.isFriendly(aid, GG.prov[from].o) && !E_.atWar(aid, GG.prov[from].o)) ? .92 : (from && !E_.isZone(from) && GG.prov[from] && E_.atWar(aid, GG.prov[from].o) ? .92 : 1);
-    tA *= sup;
+    tA *= sup*(1 + tb(aid,'atk'));
     if (from && !E_.isZone(from) && GG.actors[aid]){ const dc = E_.pdist(from, GG.actors[aid].capP); { const cvn = E_.LOC(from).g.filter(x => x.o===aid && x.t==='cvy').reduce((s,x)=>s+x.n,0); tA *= 1 - Math.min(.1, Math.max(0, dc-18)*.004)*Math.max(.2, 1-.25*cvn); } }   // linha de suprimento longa
     if (isP && L.prep && L.prep.turn===GG.turn && L.prep.o===aid) tA *= 1 + L.prep.f;      // fogo preparatório
-    let cerco = false, tD2 = tD;
+    let cerco = false, tD2 = tD*(1 + (defGroups.length ? tb(defGroups[0].o,'def') : 0));
     if (isP && defGroups.length && prOwnerHostile && E_.PM[loc].a.length && E_.PM[loc].a.every(n => { const o = GG.prov[n].o; return E_.atWar(defGroups[0].o, o); })){ tD2 = tD*.85; cerco = true; }
     const vA = {}, vD = {}; for (const t in attMap) vA[t] = vet(aid, t);
     { const tot = {}, cnt = {}; defGroups.forEach(x => { tot[x.t] = (tot[x.t]||0) + vet(x.o, x.t)*x.n; cnt[x.t] = (cnt[x.t]||0) + x.n; }); for (const t in tot) vD[t] = tot[t]/cnt[t]; }

@@ -15,7 +15,7 @@ const UI = (function(){
   const TERCOL = {plan:'#7a9a4a', mont:'#8a7a6a', flor:'#2f6a3a', dese:'#c9a95a', urb:'#7a7f8a', art:'#cfe6f0'};
   const RESCOL = {agr:'#5c9c3c', none:'#3a3f46', petroleo:'#1b1b1b', carvao:'#4b4b4b', ferro:'#8a5a44', cobre:'#c77b30', ouro:'#e0b44a', aluminio:'#a7b4c2', titanio:'#7fb8d6', tungstenio:'#4f6fa8', cromo:'#9b8bb3', fosfato:'#c9c27a', uranio:'#7cd65a', diamante:'#e8f4ff'};
   const MODES = [['politico','Político'],['terreno','Terreno'],['pib','PIB'],['militar','Poder militar'],['tropas','Tropas'],['construcoes','Construções'],['recursos','Recursos'],['relacao','Relações'],['governo','Governos'],['guerra','Guerras']];
-  const TABS = [['nacao','🏛️ Nação'],['economia','💹 Economia'],['politica','⚖️ Governo'],['politicas','📜 Políticas'],['militar','🪖 Militar'],['prov','📍 Local'],['construir','🏗️ Construir'],['recrutar','🎖️ Recrutar'],['alvo','🎯 Alvo'],['objetivo','🏆 Final'],['mundo','🌐 Mundo'],['noticias','📰 Notícias']];
+  const TABS = [['nacao','🏛️ Nação'],['visao','🧭 Visão'],['economia','💹 Economia'],['pesquisa','🔬 Pesquisa'],['politica','⚖️ Governo'],['politicas','📜 Políticas'],['militar','🪖 Militar'],['prov','📍 Local'],['construir','🏗️ Construir'],['recrutar','🎖️ Recrutar'],['alvo','🎯 Alvo'],['objetivo','🏆 Final'],['mundo','🌐 Mundo'],['noticias','📰 Notícias']];
 
   /* ---------- projeção ---------- */
   const RAD = Math.PI/180;
@@ -178,6 +178,17 @@ const UI = (function(){
     });
   }
   const unitTotal = L => L.g.reduce((s,g)=>s+g.n, 0);
+  let _terPats = null;
+  function terPats(){
+    if (_terPats) return _terPats; const mk = (w, h, f) => { const c = document.createElement('canvas'); c.width = w; c.height = h; const x = c.getContext('2d'); f(x); return ctx.createPattern(c, 'repeat'); };
+    _terPats = {
+      mont: mk(10, 10, x => { x.strokeStyle = 'rgba(40,28,20,.85)'; x.lineWidth = 1.4; x.beginPath(); x.moveTo(0,10); x.lineTo(10,0); x.moveTo(-2,2); x.lineTo(2,-2); x.moveTo(8,12); x.lineTo(12,8); x.stroke(); }),
+      flor: mk(9, 9, x => { x.fillStyle = 'rgba(10,50,20,.85)'; x.beginPath(); x.arc(2.5,2.5,1.5,0,6.3); x.arc(7,7,1.5,0,6.3); x.fill(); }),
+      dese: mk(7, 7, x => { x.fillStyle = 'rgba(120,80,20,.8)'; x.fillRect(1,1,1,1); x.fillRect(4,5,1,1); }),
+      urb:  mk(8, 8, x => { x.strokeStyle = 'rgba(30,35,45,.8)'; x.lineWidth = 1; x.strokeRect(.5,.5,7,7); }),
+      art:  mk(8, 8, x => { x.fillStyle = 'rgba(255,255,255,.9)'; x.fillRect(1,1,1.4,1.4); x.fillRect(5,5,1.4,1.4); })
+    }; return _terPats;
+  }
   function draw(){
     const d = S.d, k = S.k, W = canvas.width, H = canvas.height;
     ctx.setTransform(1,0,0,1,0,0);
@@ -197,6 +208,7 @@ const UI = (function(){
       else { if (!(o in col)) col[o] = ownerColor(o, me); c = col[o]; }
       ctx.fillStyle = c; ctx.fill(ppaths[p.id]);
     }
+    if (S.mode==='terreno' && k >= 1.1){ const pts = terPats(); for (const p of PROVS){ const pt = pts[G.prov[p.id].ter]; if (!pt) continue; pt.setTransform(new DOMMatrix().scale(1/(d*k))); ctx.globalAlpha = .55; ctx.fillStyle = pt; ctx.fill(ppaths[p.id]); } ctx.globalAlpha = 1; }
     if (S.mode==='politico') for (const p of PROVS){ const A = G.actors[G.prov[p.id].o]; if (A && A.vassalOf && G.actors[A.vassalOf]){ ctx.globalAlpha=.5; ctx.fillStyle=A.color; ctx.fill(ppaths[p.id]); ctx.globalAlpha=1; } }
     ctx.strokeStyle = 'rgba(0,0,0,.28)'; ctx.lineWidth = .5/k;
     if (k > 2.2) for (const p of PROVS) ctx.stroke(ppaths[p.id]);
@@ -341,6 +353,19 @@ const UI = (function(){
   /* ---------- interação do mapa ---------- */
   let drag = null, moved = false;
   canvas.addEventListener('mousedown', e => { S.vt = null; drag = {x:e.clientX, y:e.clientY, tx:S.tx, ty:S.ty}; moved = false; canvas.classList.add('drag'); });
+  /* toque: arrastar com 1 dedo, pinça com 2 dedos, toque curto seleciona */
+  let tch = null;
+  canvas.addEventListener('touchstart', e => { e.preventDefault(); S.vt = null; const ts = e.touches;
+    if (ts.length === 1) tch = {mode:'pan', x:ts[0].clientX, y:ts[0].clientY, tx:S.tx, ty:S.ty, moved:false};
+    else if (ts.length >= 2){ const a = ts[0], b = ts[1]; tch = {mode:'pinch', d0:Math.hypot(a.clientX-b.clientX, a.clientY-b.clientY)||1, k0:S.k, tx0:S.tx, ty0:S.ty, cx0:(a.clientX+b.clientX)/2, cy0:(a.clientY+b.clientY)/2, moved:true}; } }, {passive:false});
+  canvas.addEventListener('touchmove', e => { e.preventDefault(); if (!tch) return; const ts = e.touches, r = canvas.getBoundingClientRect();
+    if (tch.mode==='pan' && ts.length===1){ const dx = ts[0].clientX-tch.x, dy = ts[0].clientY-tch.y; if (Math.abs(dx)+Math.abs(dy) > 8) tch.moved = true; if (tch.moved){ S.tx = tch.tx+dx; S.ty = tch.ty+dy; clampView(); redraw(); } }
+    else if (tch.mode==='pinch' && ts.length>=2){ const a = ts[0], b = ts[1], dist = Math.hypot(a.clientX-b.clientX, a.clientY-b.clientY), cx = (a.clientX+b.clientX)/2, cy = (a.clientY+b.clientY)/2;
+      const wx = (tch.cx0-r.left-tch.tx0)/tch.k0, wy = (tch.cy0-r.top-tch.ty0)/tch.k0; S.k = tch.k0*dist/tch.d0; S.tx = (cx-r.left) - wx*S.k; S.ty = (cy-r.top) - wy*S.k; clampView(); S.tx = (cx-r.left) - wx*S.k; S.ty = (cy-r.top) - wy*S.k; clampView(); redraw(); } }, {passive:false});
+  canvas.addEventListener('touchend', e => { e.preventDefault(); const t = tch;
+    if (t && t.mode==='pan' && !t.moved && e.touches.length===0 && G){ const c = e.changedTouches[0], r = canvas.getBoundingClientRect(); const id = hit(c.clientX-r.left, c.clientY-r.top); if (id) clickProv(id); }
+    if (e.touches.length === 0) tch = null; else if (e.touches.length === 1 && t && t.mode==='pinch') tch = {mode:'pan', x:e.touches[0].clientX, y:e.touches[0].clientY, tx:S.tx, ty:S.ty, moved:true}; }, {passive:false});
+  canvas.addEventListener('touchcancel', () => { tch = null; });
   window.addEventListener('mouseup', e => {
     if (drag && !moved && G){
       const r = canvas.getBoundingClientRect(); const id = hit(e.clientX-r.left, e.clientY-r.top);
@@ -603,9 +628,9 @@ const UI = (function(){
   function renderAll(){ detectFX(); renderTop(); renderTabs(); renderPanel(); redraw(); checkModals(); playNews(); }
   function renderPanel(){
     const p = $('#panel'); const keep = p.scrollTop; const a = me(); let h = '';
-    if (!a && ['nacao','economia','politica','politicas','militar','objetivo'].includes(S.tab)) h = '<p class="muted">Você não tem uma nação neste momento.</p>';
+    if (!a && ['nacao','visao','pesquisa','economia','politica','politicas','militar','objetivo'].includes(S.tab)) h = '<p class="muted">Você não tem uma nação neste momento.</p>';
     else switch (S.tab){
-      case 'nacao': h = tabNacao(a); break; case 'economia': h = a ? tabEconomia(a) : ''; break; case 'politica': h = tabPolitica(a); break; case 'militar': h = tabMilitar(a); break;
+      case 'nacao': h = tabNacao(a); break; case 'economia': h = a ? tabEconomia(a) : ''; break; case 'pesquisa': h = a ? tabPesquisa(a) : ''; break; case 'visao': h = a ? tabVisao(a) : ''; break; case 'politica': h = tabPolitica(a); break; case 'militar': h = tabMilitar(a); break;
       case 'prov': h = tabProv(a); break; case 'alvo': h = tabAlvo(a); break; case 'objetivo': h = tabObjetivo(a); break;
       case 'politicas': h = a ? tabPoliticas(a) : ''; break; case 'construir': h = tabConstruir(a); break; case 'recrutar': h = tabRecrutar(a); break;
       case 'mundo': h = tabMundo(a); break; case 'noticias': h = tabNoticias(a); break;
@@ -613,6 +638,55 @@ const UI = (function(){
     p.innerHTML = h; p.scrollTop = keep; animCounters(p);
   }
 
+  /* ----- Pesquisa: 3 trilhas com árvore clicável ----- */
+  function tabPesquisa(a){
+    const gain = Game.rpGain(a), tgt = a.rtarget ? TECHBY[a.rtarget] : null, have = a.rp || 0;
+    let h = `<div class="grid"><div class="card"><div class="l">Pontos de pesquisa</div><div class="v">${Math.round(have)}</div><div class="small muted">+${gain.toFixed(1)} por mês (orçamento ${tenths(a.bud.tech)})</div></div>
+      <div class="card"><div class="l">Era (tecnologia)</div><div class="v">${a.tech.toFixed(2)}</div><div class="small muted">libera tecnologias das eras ≤ ${Math.floor(a.tech)}</div></div></div>
+    <div class="card" style="margin:6px 0">${tgt ? `<div class="small">🔬 Pesquisando: <b>${tgt.ico} ${tgt.n}</b> — ${Math.round(have)}/${techCost(tgt)} pontos</div>${bar(Math.min(have, techCost(tgt)), techCost(tgt), '#5db3c9')}<div class="small muted">Conclui em ~${Math.max(0, Math.ceil((techCost(tgt)-have)/Math.max(.1,gain)))} meses.</div>` : '<div class="small gold">Nenhuma pesquisa em andamento — escolha uma tecnologia abaixo. Os pontos continuam acumulando.</div>'}
+      <div class="small muted">Os pontos vêm do orçamento de pesquisa (aba Economia). As tecnologias da era atual são independentes do número de tecnologia geral, que continua subindo e liberando unidades e eras.</div></div>`;
+    TRACKS.forEach(tr => {
+      h += `<h3>${tr.ico} ${tr.n}</h3><div class="tree">`;
+      for (let e = 1; e <= 9; e++){ const row = TECHS.filter(t => t.trk===tr.id && t.era===e); if (!row.length) continue;
+        h += `<div class="trow"><div class="era">${e}</div><div class="tnodes">${row.map(T => {
+          const done = a.techs && a.techs[T.id], err = done ? '' : Game.techErr(a, T), isT = a.rtarget===T.id;
+          const cls = done ? 'done' : isT ? 'tgt' : err ? 'lock' : 'open', reqn = (T.req||[]).map(r => TECHBY[r].n).join(' + ');
+          return `<div class="tnode ${cls}" ${err||done ? '' : `data-a="rtech" data-id="${T.id}"`} title="${T.d}${err?' — '+err:''}"><div class="tn">${done?'✔':isT?'🔬':T.ico} ${T.n}</div><div class="small muted">${done?'concluída':techCost(T)+' pts'}${T.grp?' · escolha uma':''}${reqn?' · ← '+reqn:''}</div><div class="small">${T.d}</div>${err&&!done?`<div class="small bad">${err}</div>`:''}</div>`; }).join('')}</div></div>`; }
+      h += `</div>`; });
+    return h;
+  }
+  /* ----- Visão geral estratégica ----- */
+  function tabVisao(a){
+    Game.recalc(a); const c = a.c, inc = Math.max(.01, c.inc), alerts = [];
+    if (a.treasury < 0) alerts.push(['bad', `💸 Tesouro negativo (${fmt(a.treasury)}). Corte gastos ou peça empréstimo.`]);
+    if (c.upkeep > inc*.3) alerts.push(['bad', `🪖 Exército caro: manutenção ${Math.round(c.upkeep/inc*100)}% da receita.`]);
+    if (a.infl > .08) alerts.push(['bad', `📈 Inflação alta (${(a.infl*100).toFixed(1)}%).`]); if (a.infl < -.005) alerts.push(['bad', `📉 Deflação (${(a.infl*100).toFixed(1)}%).`]);
+    if (a.stab < 40) alerts.push(['bad', `❤️ Estabilidade baixa (${Math.round(a.stab)}).`]);
+    if (a.prov.some(p => PM[p].c!==a.id) && a.stab < 45) alerts.push(['bad', '🏴 Risco de secessão nos territórios anexados.']);
+    const sh = Object.keys(a.short||{}); if (sh.length) alerts.push(['bad', `📦 Falta de ${sh.map(r => RESOURCES[r].ico+' '+RESOURCES[r].n).join(', ')}.`]);
+    const ev = (G.events[a.id]||[]).length; if (ev) alerts.push(['gold', `📨 ${ev} decisão(ões) pendente(s).`]);
+    if (a.calls.length) alerts.push(['gold', '🤝 Convocação de aliados aguardando resposta (aba Militar).']);
+    if (!a.rtarget) alerts.push(['gold', '🔬 Nenhuma pesquisa em andamento.']); if (!a.projq && a.treasury > inc*14) alerts.push(['muted', '🏛️ Caixa folgado: considere um projeto nacional.']);
+    const wars = Game.warsOf(a.id), pw = Game.power(a);
+    const threats = Game.liveActors().filter(x => x.id!==a.id && !x.vassalOf).map(x => { const hostile = Game.atWar(a.id, x.id), near = a.prov.reduce((m,p) => Math.min(m, x.prov.reduce((mm,q) => Math.min(mm, Game.pdist(p,q)), 99)), 99);
+      return {x, hostile, near, ratio:Game.power(x)/Math.max(1,pw), op:Game.opinion(x.id, a.id)}; })
+      .filter(t => t.hostile || (t.near < 14 && (t.op < -20 || t.ratio > 1.2))).sort((p,q) => (q.hostile-p.hostile) || (q.ratio-p.ratio)).slice(0,6);
+    const ep = a.goal ? Game.endingProgress(a.id) : null, T = a.rtarget ? TECHBY[a.rtarget] : null;
+    return `<h3>🧭 Visão geral — ${a.name}</h3>
+    <div class="grid"><div class="card"><div class="l">Saldo mensal</div><div class="v ${balance(a)>=0?'ok':'bad'}">${balance(a)>=0?'+':'−'}${fmt(Math.abs(balance(a)))}</div><div class="small muted">tesouro ${fmt(a.treasury)}</div></div>
+      <div class="card"><div class="l">Crescimento / inflação</div><div class="v">${pc(c.growth)} <small>· ${(a.infl*100).toFixed(1)}%</small></div><div class="small muted">juros ${tenths(a.cb.rate)}</div></div>
+      <div class="card"><div class="l">Poder militar</div><div class="v">${Math.round(pw).toLocaleString('pt-BR')}</div><div class="small muted">${Math.round(c.pts)} pts · sustentável ${c.upkeep<=inc*.3?'sim':'<span class="bad">não</span>'}</div></div>
+      <div class="card"><div class="l">Estabilidade / aprovação</div><div class="v">${Math.round(a.stab)} <small>· ${Math.round(a.appr)}%</small></div></div></div>
+    <h3>⚠️ Alertas</h3>${alerts.length ? alerts.map(x => `<div class="small ${x[0]}">${x[1]}</div>`).join('') : '<div class="small ok">Tudo sob controle.</div>'}
+    <h3>🔬 Pesquisa e projeto</h3>
+    <div class="card"><div class="small">${T ? `Pesquisando <b>${T.ico} ${T.n}</b>: ${Math.round(a.rp||0)}/${techCost(T)}` : '<span class="gold">Sem pesquisa em andamento.</span>'} <a href="#" data-a="tab" data-t="pesquisa">abrir árvore</a></div>
+      <div class="small">${a.projq ? `🏛️ Projeto: <b>${WONDERS[a.projq.id].ico} ${WONDERS[a.projq.id].n}</b> — ${a.projq.left} mês(es)` : 'Sem projeto nacional em obras.'} <a href="#" data-a="tab" data-t="nacao">ver projetos</a></div>
+      <div class="small muted">Tecnologia ${a.tech.toFixed(2)} · ${Object.keys(a.techs||{}).length} tecnologias · ${Object.keys(a.proj||{}).length} projetos concluídos</div></div>
+    <h3>⚔️ Guerras e ameaças</h3>
+    ${wars.length ? wars.map(w => `<div class="small">⚔️ ${Game.nm(w.leadA)} × ${Game.nm(w.leadD)} — placar ${w.score>0?'+':''}${Math.round(w.score)} · ${G.turn-w.start} meses</div>`).join('') : '<div class="small ok">Em paz.</div>'}
+    ${threats.filter(t => !t.hostile).map(t => `<div class="small"><span class="${t.ratio>1.2?'bad':'muted'}">🎯 ${t.x.name}</span>: poder ×${t.ratio.toFixed(1)} do seu · ${Math.round(t.near)}° de distância · opinião ${Math.round(t.op)}</div>`).join('')}
+    ${ep && ep.frac !== undefined ? `<h3>🏆 Objetivo</h3><div class="small">${(Game.endingDef(a.goal)||{}).nome||''}: <b>${Math.round(Math.min(1,ep.frac)*100)}%</b></div>${bar(Math.min(1,ep.frac)*100,100,'var(--ac)')}` : ''}`;
+  }
   /* ----- Economia ----- */
   const tenths = v => (v*100).toFixed(1).replace('.',',')+'%';
   function ecoSliders(a){
@@ -1120,6 +1194,7 @@ const UI = (function(){
     switch (d.a){
       case 'sel': { const p = toProv(d.id); if (p){ S.sel = p; S.tab = 'prov'; if (S.k<5) focusOn(p, 1.4); renderAll(); } return; }
       case 'tab': S.tab = d.t; renderAll(); return;
+      case 'rtech': toast(Game.setResearch(a.id, d.id).msg, 4000); break;
       case 'loan': toast(Game.takeLoan(a.id, d.l).msg, 5000); break;
       case 'uunit': { const inp = b.closest('.law').querySelector('[data-mv]'); toast(Game.upgradeUnits(a.id, S.sel, d.t, inp ? +inp.value : 0).msg, 4500); break; }
       case 'merge': toast(Game.mergeStacks(a.id, S.sel).msg, 2500); break;

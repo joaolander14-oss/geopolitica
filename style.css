@@ -178,3 +178,27 @@ h3{font-size:14px;font-weight:700}
 #stats{min-width:220px;overflow-x:auto;scrollbar-width:thin;flex-wrap:nowrap}
 #stats .chip{flex:none}
 @media (max-width:1500px){#brand{display:none}#stats{order:3;flex-basis:100%}}
+
+#map{touch-action:none}
+.tree{border-left:2px solid #27374a;margin-left:6px;padding-left:6px}
+.trow{display:flex;gap:6px;margin:5px 0;align-items:flex-start}
+.trow .era{flex:none;width:20px;height:20px;border-radius:50%;background:#1b2a3a;color:#9fb2c8;font-size:11px;text-align:center;line-height:20px;margin-left:-17px;border:1px solid #33485e}
+.tnodes{display:flex;flex-direction:column;gap:5px;flex:1}
+.tnode{background:#12202c;border:1px solid #27374a;border-radius:8px;padding:5px 8px}
+.tnode .tn{font-weight:600}
+.tnode.open{border-color:#5db3c9;cursor:pointer}.tnode.open:hover{background:#17293a}
+.tnode.tgt{border-color:#f0c85a;background:#2a2410}
+.tnode.done{border-color:#3a6a3a;background:#14261a;opacity:.85}
+.tnode.lock{opacity:.55}
+/* celular: barra de abas inferior, alvos de toque de 44px */
+@media (max-width:760px){
+  #app{padding-bottom:50px}
+  #tabs{position:fixed;left:0;right:0;bottom:0;z-index:35;display:flex;flex-wrap:nowrap;overflow-x:auto;background:var(--bg2);border-top:1px solid var(--line);height:50px;scrollbar-width:none}
+  #tabs button{flex:none;min-width:74px;min-height:46px;font-size:12px;padding:4px 8px}
+  #ctrl{order:2;flex-basis:100%;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}
+  #ctrl button{min-height:44px;padding:8px 12px;font-size:13px;flex:none}
+  #netbar{bottom:56px}#ttp{bottom:56px}
+  #zoom button{width:44px;height:44px;font-size:20px}
+  #modes button{min-height:34px}
+}
+@media (pointer:coarse){ button,select{min-height:38px} .sl input[type=range]{height:32px} .modal .choice{min-height:46px} }
