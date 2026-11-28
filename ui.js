@@ -1,0 +1,1440 @@
+'use strict';
+/* ===== Interface v2: mapa de províncias, painéis, telas de construções e tropas ===== */
+const $ = (s, r) => (r||document).querySelector(s);
+const UI = (function(){
+  const CM = Game.CM, IDS = Game.IDS, PM = Game.PM, BYC = Game.BYC, fmt = Game.fmt, fmtPop = Game.fmtPop;
+  let G = null;
+  const S = {tab:'nacao', mode:'politico', sel:null, auto:false, newsAll:false, k:1, tx:0, ty:0, move:null, mis:null, bfilter:'all'};
+  const canvas = $('#map'), ctx = canvas.getContext('2d');
+  const cpaths = {}, ppaths = {}, corder = [];
+  const PX = {}, PY = {}, zpaths = {}, ZX = {}, ZY = {};
+  const ZM = Game.ZM, PZ = Game.PZ;
+  const cellZ = new Map(); let segPath = null;
+  const GOVCOL = {democracia:'#4a9be0', republica:'#5db3c9', mon_const:'#a78bd6', mon_abs:'#d9a441', comunismo:'#d9473f', socialismo:'#e8788a', fascismo:'#6b5a3d', junta:'#7a8a4a', teocracia:'#3fa88a', oligarquia:'#b57cc0', tecnocracia:'#7fd1c2', tribal:'#a07a55',
+    federacao:'#6aa7e0', democracia_direta:'#9ad0ff', imperio:'#8e44ad', califado:'#1f7a5c', corporativismo:'#8d7b68', ditadura_pessoal:'#6c3483', rep_mercantil:'#c9a227', anarquismo:'#3d3d3d'};
+  const TERCOL = {plan:'#7a9a4a', mont:'#8a7a6a', flor:'#2f6a3a', dese:'#c9a95a', urb:'#7a7f8a', art:'#cfe6f0'};
+  const RESCOL = {agr:'#5c9c3c', none:'#3a3f46', petroleo:'#1b1b1b', carvao:'#4b4b4b', ferro:'#8a5a44', cobre:'#c77b30', ouro:'#e0b44a', aluminio:'#a7b4c2', titanio:'#7fb8d6', tungstenio:'#4f6fa8', cromo:'#9b8bb3', fosfato:'#c9c27a', uranio:'#7cd65a', diamante:'#e8f4ff'};
+  const MODES = [['politico','Político'],['terreno','Terreno'],['pib','PIB'],['militar','Poder militar'],['tropas','Tropas'],['construcoes','Construções'],['recursos','Recursos'],['relacao','Relações'],['governo','Governos'],['guerra','Guerras']];
+  const TABS = [['nacao','🏛️ Nação'],['economia','💹 Economia'],['politica','⚖️ Governo'],['politicas','📜 Políticas'],['militar','🪖 Militar'],['prov','📍 Local'],['construir','🏗️ Construir'],['recrutar','🎖️ Recrutar'],['alvo','🎯 Alvo'],['objetivo','🏆 Final'],['mundo','🌐 Mundo'],['noticias','📰 Notícias']];
+
+  /* ---------- projeção ---------- */
+  const RAD = Math.PI/180;
+  const projY = lat => -Math.log(Math.tan(Math.PI/4 + Math.max(-80,Math.min(84,lat))*RAD/2))/RAD;
+  const unprojY = y => (2*Math.atan(Math.exp(-y*RAD)) - Math.PI/2)/RAD;
+  function mkPath(polys){
+    const p = new Path2D();
+    polys.forEach(fl => { for (let i=0;i<fl.length;i+=2){ const x=fl[i]/100, y=projY(fl[i+1]/100); if (i===0) p.moveTo(x,y); else p.lineTo(x,y);} p.closePath(); });
+    return p;
+  }
+  function buildPaths(){
+    WORLD.forEach(c => { cpaths[c.id] = mkPath(c.polys); c.px = c.cx; c.py = projY(c.cy); });
+    corder.push(...WORLD.slice().sort((a,b)=>b.area-a.area).map(c=>c.id));
+    PROVS.forEach(p => { ppaths[p.id] = mkPath(p.polys); PX[p.id] = p.cx; PY[p.id] = projY(p.cy); });
+    SEA.zones.forEach(z => { const id = '@'+z.id.slice(1); const p = new Path2D();
+      for (let k=0;k<z.cells.length;k+=2){ const i=z.cells[k], j=z.cells[k+1]; const y1 = projY(SEA.lat0+j+1), y0 = projY(SEA.lat0+j); p.rect(-180+i, y1, 1, y0-y1); cellZ.set(i+j*SEA.nx, id); }
+      zpaths[id] = p; ZX[id] = z.cx; ZY[id] = projY(z.cy); });
+    segPath = new Path2D(); const s = SEA.segs;
+    for (let k=0;k<s.length;k+=4){ segPath.moveTo(s[k], projY(s[k+1])); segPath.lineTo(s[k+2], projY(s[k+3])); }
+  }
+  /* ---- ícones SVG no canvas: as mesmas imagens usadas nas abas e telas ---- */
+  const IMGC = {}, TINT = {};
+  function giPath(grp, key){ return GI_FILES[grp] && GI_FILES[grp][key]; }
+  function giImg(path){ const k = path.split('/').pop().replace('.svg',''); let im = IMGC[k]; if (!im){ im = new Image(); im.onload = () => { redraw(); }; im.src = 'data:image/svg+xml;base64,' + GI_DATA[k]; IMGC[k] = im; } return im; }
+  function drawGI(x, y, size, grp, key, color){
+    const p = giPath(grp, key); if (!p) return false; const im = giImg(p); if (!im.complete || !im.naturalWidth) return true;
+    const px = Math.max(8, Math.round(size*S.d)), tk = p + color + px; let c = TINT[tk];
+    if (!c){ c = document.createElement('canvas'); c.width = c.height = px; const g = c.getContext('2d'); g.drawImage(im, 0, 0, px, px); g.globalCompositeOperation = 'source-in'; g.fillStyle = color; g.fillRect(0, 0, px, px); TINT[tk] = c; }
+    ctx.drawImage(c, x - size/2, y - size/2, size, size); return true;
+  }
+  const unitCol = t => GI_COL.unit[UNITS[t].dom];
+  const LX = id => id[0]==='@' ? ZX[id] : PX[id], LY = id => id[0]==='@' ? ZY[id] : PY[id];
+  const LPATH = id => id[0]==='@' ? zpaths[id] : ppaths[id];
+  function resize(){
+    const r = canvas.parentElement.getBoundingClientRect(); const d = devicePixelRatio||1;
+    canvas.width = r.width*d; canvas.height = r.height*d; S.W = r.width; S.H = r.height; S.d = d;
+  }
+  function fit(){ S.k = Math.min(S.W/370, S.H/(projY(-56)-projY(80))); S.tx = S.W/2; S.ty = S.H/2 - projY(15)*S.k + 20; clampView(); }
+  function fitRegion(){
+    if (!G || G.region==='mundo' || !G.region) return;
+    const xs = [], ys = [];
+    for (const p of PROVS){ if (G.actors[G.prov[p.id].o].out) continue; xs.push(PX[p.id]); ys.push(PY[p.id]); }
+    xs.sort((a,b)=>a-b); ys.sort((a,b)=>a-b);
+    const q = (a, f) => a[Math.min(a.length-1, Math.max(0, Math.floor(a.length*f)))];
+    const x0 = q(xs,.05), x1 = q(xs,.95), y0 = q(ys,.05), y1 = q(ys,.95);
+    const dx = Math.max(10, x1-x0+8), dy = Math.max(8, y1-y0+8);
+    S.k = Math.min(S.W/dx, S.H/dy); S.tx = S.W/2 - (x0+x1)/2*S.k; S.ty = S.H/2 - (y0+y1)/2*S.k; clampView();
+  }
+  function clampView(){
+    S.k = Math.max(S.W/420, Math.min(90, S.k));
+    const minX = S.W - 190*S.k, maxX = 190*S.k, minY = S.H - 95*S.k, maxY = -projY(84)*S.k + 40;
+    S.tx = Math.min(maxX, Math.max(minX, S.tx)); S.ty = Math.min(maxY, Math.max(minY, S.ty));
+  }
+
+  /* ---------- cores ---------- */
+  function lerpCol(t, a, b){ return `rgb(${Math.round(a[0]+(b[0]-a[0])*t)},${Math.round(a[1]+(b[1]-a[1])*t)},${Math.round(a[2]+(b[2]-a[2])*t)})`; }
+  function ownerColor(oid, me){
+    const A = G.actors[oid]; if (!A) return '#444';
+    if (A.out) return '#141c26';
+    const mode = S.mode;
+    if (mode==='politico'||mode==='tropas'||mode==='construcoes'){ return (A.vassalOf && G.actors[A.vassalOf]) ? G.actors[A.vassalOf].color : A.color; }
+    if (mode==='pib'){ const v = Math.log10(Math.max(1,Game.actorGdp(A))); return lerpCol(Math.min(1,Math.max(0,(v-.7)/4)), [30,50,80],[240,200,70]); }
+    if (mode==='militar'){ const v = Math.log10(Math.max(1,Game.power(A))); return lerpCol(Math.min(1,Math.max(0,(v-.3)/3.8)), [40,45,70],[230,70,60]); }
+    if (mode==='governo') return GOVCOL[A.gov] || '#555';
+    if (mode==='relacao'){
+      if (!me) return '#555'; if (oid===me.id) return '#4a9be0';
+      const t = (Game.opinion(oid, me.id)+100)/200;
+      return t<.5 ? lerpCol(t*2,[200,50,50],[120,120,120]) : lerpCol((t-.5)*2,[120,120,120],[60,200,110]);
+    }
+    if (mode==='guerra'){
+      if (!me) return '#555'; if (oid===me.id) return '#4a9be0';
+      if (Game.atWar(me.id,oid)) return '#e5584f'; if (Game.hasTr('alliance',me.id,oid)) return '#4fc27a';
+      if (A.vassalOf===me.id) return '#e0b44a'; if (me.vassalOf===oid) return '#c78a1a';
+      if (G.wars.some(w => w.att.includes(oid)||w.def.includes(oid))) return '#a9622e';
+      return '#3a4a5c';
+    }
+    return A.color;
+  }
+
+  /* ---------- desenho ---------- */
+  let dirty = true;
+  const redraw = () => { dirty = true; };
+  function frame(){ if (dirty && G){ dirty = false; draw(); } requestAnimationFrame(frame); }
+  const unitTotal = L => L.g.reduce((s,g)=>s+g.n, 0);
+  function draw(){
+    const d = S.d, k = S.k, W = canvas.width, H = canvas.height;
+    ctx.setTransform(1,0,0,1,0,0);
+    ctx.fillStyle = '#06202f'; ctx.fillRect(0,0,W,H);
+    const me = Game.curActor();
+    ctx.setTransform(d*k,0,0,d*k,d*S.tx,d*S.ty);
+    if (k > 2.2 && segPath){ ctx.strokeStyle = 'rgba(120,180,230,.17)'; ctx.lineWidth = .6/k; ctx.stroke(segPath); }
+    if (S.sel && S.sel[0]==='@'){ ctx.fillStyle = 'rgba(255,255,255,.14)'; ctx.fill(zpaths[S.sel]); }
+    const col = {};
+    ctx.lineJoin = 'round';
+    for (const p of PROVS){
+      const P = G.prov[p.id], o = P.o;
+      let c;
+      if (S.mode==='construcoes'){ if (me && o===me.id){ const n = P.b.length + (P.cq?1:0); c = lerpCol(Math.min(1,n/Game.slotsOf(p.id)), [60,70,95],[110,210,120]); } else c = '#27323f'; }
+      else if (S.mode==='recursos') c = RESCOL[P.res] || '#333';
+      else if (S.mode==='terreno') c = TERCOL[P.ter] || '#333';
+      else { if (!(o in col)) col[o] = ownerColor(o, me); c = col[o]; }
+      ctx.fillStyle = c; ctx.fill(ppaths[p.id]);
+    }
+    if (S.mode==='politico') for (const p of PROVS){ const A = G.actors[G.prov[p.id].o]; if (A && A.vassalOf && G.actors[A.vassalOf]){ ctx.globalAlpha=.5; ctx.fillStyle=A.color; ctx.fill(ppaths[p.id]); ctx.globalAlpha=1; } }
+    ctx.strokeStyle = 'rgba(0,0,0,.28)'; ctx.lineWidth = .5/k;
+    if (k > 2.2) for (const p of PROVS) ctx.stroke(ppaths[p.id]);
+    ctx.strokeStyle = 'rgba(0,0,0,.55)'; ctx.lineWidth = .8/k;
+    for (const id of corder) ctx.stroke(cpaths[id]);
+    if (S.sel && G.prov[S.sel]){
+      const so = G.prov[S.sel].o;
+      ctx.strokeStyle = 'rgba(255,255,255,.75)'; ctx.lineWidth = 1.4/k;
+      for (const p of PROVS) if (G.prov[p.id].o===so) ctx.stroke(ppaths[p.id]);
+      ctx.strokeStyle = '#fff'; ctx.lineWidth = 3/k; ctx.stroke(ppaths[S.sel]);
+    }
+    if (me){
+      ctx.strokeStyle = '#e0b44a'; ctx.lineWidth = 1.6/k;
+      for (const p of PROVS) if (G.prov[p.id].o===me.id) ctx.stroke(ppaths[p.id]);
+      ctx.strokeStyle = '#ff4b3e'; ctx.lineWidth = 1.6/k; ctx.setLineDash([5/k,3/k]);
+      for (const p of PROVS){ const o = G.prov[p.id].o; if (o!==me.id && Game.atWar(me.id,o)) ctx.stroke(ppaths[p.id]); }
+      ctx.setLineDash([]);
+    }
+    const tg = S.move ? S.move.tg : S.mis ? S.mis.tg : null;
+    if (tg){
+      for (const id in tg){ const kind = tg[id]; const c = kind==='attack' ? '#ff3b30' : '#35e07a';
+        const pth = LPATH(id); if (!pth) continue;
+        ctx.globalAlpha = .38; ctx.fillStyle = c; ctx.fill(pth); ctx.globalAlpha = 1;
+        if (id[0]!=='@'){ ctx.strokeStyle = c; ctx.lineWidth = 2/k; ctx.stroke(pth); } }
+      const from = S.move ? S.move.from : S.mis.from;
+      ctx.strokeStyle = '#ffd400'; ctx.lineWidth = 3.2/k; if (from[0]==='@'){ ctx.globalAlpha=.5; ctx.fillStyle='#ffd400'; ctx.fill(zpaths[from]); ctx.globalAlpha=1; } else ctx.stroke(ppaths[from]);
+    }
+    // ---- espaço de tela ----
+    ctx.setTransform(d,0,0,d,0,0);
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    const sx = id => LX(id)*k+S.tx, sy = id => LY(id)*k+S.ty;
+    const warOwners = new Set(); G.wars.forEach(w => { w.att.concat(w.def).forEach(x => warOwners.add(x)); });
+    for (const id of corder){
+      const c = CM[id]; const x = c.px*k + S.tx, y = c.py*k + S.ty;
+      if (x<-60||x>S.W+60||y<-30||y>S.H+30) continue;
+      const sa = c.area*k*k*.6, o = G.prov[BYC[id][0]].o;
+      if (G.actors[o].out) continue;
+      if (sa < 40){ ctx.fillStyle = col[o]||ownerColor(o,me); ctx.strokeStyle='#000'; ctx.lineWidth=1; ctx.beginPath(); ctx.arc(x,y,3.2,0,6.283); ctx.fill(); ctx.stroke(); }
+      if (k < 9 && (sa > 1100 || (sa>380 && k>5))){
+        const fs = Math.min(15, 8.5+Math.sqrt(sa)/40);
+        ctx.font = `500 ${fs}px "Segoe UI"`; ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(0,0,0,.65)'; ctx.strokeText(c.name, x, y); ctx.fillStyle = '#fff'; ctx.fillText(c.name, x, y);
+        if (sa > 2500){ const im = fimg(id); if (im && im.complete && im.naturalWidth){ const tw = ctx.measureText(c.name).width, fw = Math.min(22, 10+fs*.6), fh = fw*.75; ctx.drawImage(im, x - tw/2 - fw - 4, y - fh/2, fw, fh); } }
+      }
+    }
+    if (k > 9){
+      ctx.font = '600 11px "Segoe UI"';
+      for (const p of PROVS){ const x = sx(p.id), y = sy(p.id); if (x<-50||x>S.W+50||y<-20||y>S.H+20) continue;
+        const nm = p.n.includes(' · ') ? p.n.split(' · ')[1] : p.n; ctx.lineWidth=3; ctx.strokeStyle='rgba(0,0,0,.6)'; ctx.strokeText(nm,x,y-10); ctx.fillStyle='#fff'; ctx.fillText(nm,x,y-10); }
+    }
+    // estreitos estratégicos
+    if (k >= 1.8) Game.STR.forEach(S2 => { const st = G.str && G.str[S2.id]; const x = sx(S2.zone), y = sy(S2.zone); if (x<-40||x>S.W+40||y<-20||y>S.H+20) return;
+      ctx.font = '700 10px "Segoe UI"'; const blocked = st && st.blocked; ctx.fillStyle = blocked ? '#ff6b5e' : '#7fd0ff'; ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(0,0,0,.75)';
+      const t = S2.n.replace('Estreito de ','').replace('Estreitos ','').replace('Canal de ','').replace('Canal do ','');
+      const tw = ctx.measureText(t).width; ctx.strokeText(t, x+8, y+22); ctx.fillText(t, x+8, y+22);
+      if (!drawGI(x + 8 - tw/2 - 9, y+22, 13, 'b', 'baseNaval', blocked ? '#ff6b5e' : '#7fd0ff')){} if (blocked){ ctx.font='11px "Segoe UI"'; ctx.fillText('🚧', x + 8 + tw/2 + 9, y+22); } });
+    // ordens de marcha
+    if (me){ ctx.strokeStyle = '#4aa3ff'; ctx.fillStyle = '#4aa3ff'; ctx.lineWidth = 2; ctx.setLineDash([6,4]);
+      MIL.orderArrows(me.id).forEach(([a,b]) => { const x1=sx(a), y1=sy(a), x2=sx(b), y2=sy(b); ctx.beginPath(); ctx.moveTo(x1,y1); ctx.lineTo(x2,y2); ctx.stroke();
+        const an = Math.atan2(y2-y1,x2-x1); ctx.setLineDash([]); ctx.beginPath(); ctx.moveTo(x2,y2); ctx.lineTo(x2-9*Math.cos(an-.4), y2-9*Math.sin(an-.4)); ctx.lineTo(x2-9*Math.cos(an+.4), y2-9*Math.sin(an+.4)); ctx.fill(); ctx.setLineDash([6,4]); });
+      ctx.setLineDash([]); }
+    // marcadores de tropas (províncias e zonas)
+    const showU = k >= 3.2 || S.mode==='tropas';
+    ctx.font = '700 10.5px "Segoe UI"';
+    const badge = (id, L, yOff) => {
+      const x = sx(id), y0 = sy(id) + (yOff||0); if (x<-30||x>S.W+30||y0<-20||y0>S.H+20) return;
+      const byO = {}; L.g.forEach(g => { (byO[g.o] = byO[g.o] || {n:0, best:null, bv:0}); const o = byO[g.o]; o.n += g.n; const v = g.n*UNITS[g.t].pts; if (v > o.bv){ o.bv = v; o.best = g.t; } });
+      let i = 0;
+      for (const o in byO){ if (i>1) break; const A = G.actors[o]; if (!A) continue;
+        const st = byO[o], n = st.n, txt = n>=1000 ? (n/1000).toFixed(1)+'k' : ''+n;
+        const cy = y0 + i*26 - 4; const mine = me && o===me.id; const hostile = me && Game.atWar(me.id,o);
+        const friendly = me && !hostile && !mine && Game.isFriendly(me.id, o);
+        drawSym(x, cy, st.best, A.color, mine, hostile, friendly);
+        ctx.font = '700 10px "Segoe UI"'; ctx.fillStyle = '#fff'; ctx.lineWidth = 2.5; ctx.strokeStyle='rgba(0,0,0,.8)'; ctx.strokeText(txt, x, cy+15); ctx.fillText(txt, x, cy+15);
+        i++; }
+    };
+    const SYM = {mil:'inf',inf:'inf',mar:'inf',spc:'inf',kos:'cav',gur:'inf',leg:'inf',jun:'inf',spz:'inf',seal:'inf',irgc:'inf',mec:'mec',tnk:'arm',htk:'arm',genb:'arm',art:'art',mlrs:'art',aa:'aa',adm:'aa',tel:'msl',gen:'hq',
+      amc:'air',drn:'air',kam:'air',heli:'heli',ftr:'air',bmb:'air',stl:'air',awc:'air',atr:'air',cor:'nav',des:'nav',cru:'nav',bsh:'nav',car:'nav',trn:'nav',genn:'nav',sub:'sub',ssbn:'sub',min:'mine'};
+    function drawSym(x, y, t, color, mine, hostile, friendly){
+      const w = 27, h = 21; ctx.lineJoin = 'round';
+      const path = () => { ctx.beginPath();
+        if (hostile){ ctx.moveTo(x, y-h/2-4); ctx.lineTo(x+w/2+4, y); ctx.lineTo(x, y+h/2+4); ctx.lineTo(x-w/2-4, y); ctx.closePath(); }
+        else if (friendly) ctx.roundRect(x-w/2, y-h/2, w, h, 8); else ctx.roundRect(x-w/2, y-h/2, w, h, 3); };
+      path(); ctx.fillStyle = '#0d151f'; ctx.fill();
+      ctx.lineWidth = 3.2; ctx.strokeStyle = color; ctx.stroke();
+      if (mine || hostile){ path(); ctx.lineWidth = 1.2; ctx.strokeStyle = mine ? '#ffd400' : '#ff3b30'; ctx.stroke(); }
+      if (!t || !drawGI(x, y, 16, 'u', t, unitCol(t))){ ctx.fillStyle = '#fff'; ctx.font = '700 11px "Segoe UI"'; ctx.fillText('▲', x, y+1); }
+    }
+    if (showU){
+      if (k < 7){ // um marcador por nação (total), no zoom médio
+        const agg = {};
+        for (const p of PROVS){ G.prov[p.id].g.forEach(g => { const o = agg[g.o] = agg[g.o] || {}; o[g.t] = (o[g.t]||0) + g.n; }); }
+        for (const o in agg){ const A = G.actors[o]; if (!A || A.out) continue; badge(A.capP, {g:Object.keys(agg[o]).map(t => ({o, t, n:agg[o][t]}))}, 22); }
+      } else for (const p of PROVS){ const P = G.prov[p.id]; if (P.g.length) badge(p.id, P); }
+    }
+    if (k >= 1.6 || S.mode==='tropas') for (const z in G.sea){ const L = G.sea[z]; if (L.g.length) badge(z, L); }
+    if (S.mode==='construcoes' && me && k>=4){
+      ctx.font='12px "Segoe UI"';
+      for (const pid of me.prov){ const P=G.prov[pid]; if(!P.b.length && !P.cq) continue; const x=sx(pid), y=sy(pid); if (x<-30||x>S.W+30||y<-20||y>S.H+20) continue;
+        const lst = P.b.slice(0,4); const w0 = lst.length*15 + (P.cq?15:0); let px = x - w0/2 + 7.5;
+        lst.forEach(t => { drawGI(px, y+14, 14, 'b', t, GI_COL.build[BUILDINGS[t].cat]); px += 15; });
+        if (P.cq){ drawGI(px, y+14, 14, 'b', P.cq.t, '#ffffff'); ctx.font='10px "Segoe UI"'; ctx.fillText('🚧', px+9, y+10); } }
+    }
+    if (S.mode==='recursos' && k>=3.5){
+      ctx.font='13px "Segoe UI"';
+      for (const p of PROVS){ const P = G.prov[p.id]; if (P.res==='none') continue; const x=sx(p.id), y=sy(p.id); if (x<-30||x>S.W+30||y<-20||y>S.H+20) continue;
+        const key = P.res==='agr' ? 'alimentos' : P.res; const R0 = RESOURCES[key]; if (!R0) continue;
+        ctx.fillStyle = 'rgba(0,0,0,.55)'; ctx.beginPath(); ctx.arc(x, y, 10, 0, 6.283); ctx.fill();
+        drawGI(x, y, 15, 'r', key, R0.raw ? GI_COL.raw : GI_COL.ind); }
+    }
+    for (const id of corder){ const o = G.prov[BYC[id][0]].o; if (!warOwners.has(o)) continue; const c = CM[id]; const x = c.px*k+S.tx, y = c.py*k+S.ty; if (c.area*k*k*.6 < 500) continue; if (x<0||x>S.W||y<0||y>S.H) continue; ctx.font='13px "Segoe UI"'; ctx.fillStyle='#fff'; ctx.fillText('⚔️', x, y+14); }
+  }
+  function hit(mx,my){
+    const d=S.d, k=S.k;
+    ctx.setTransform(d*k,0,0,d*k,d*S.tx,d*S.ty);
+    let found = null;
+    for (let i=corder.length-1;i>=0;i--){
+      const id = corder[i];
+      if (ctx.isPointInPath(cpaths[id], mx*d, my*d)){
+        found = BYC[id][0];
+        for (const pid of BYC[id]) if (ctx.isPointInPath(ppaths[pid], mx*d, my*d)){ found = pid; break; }
+        break;
+      }
+    }
+    ctx.setTransform(1,0,0,1,0,0);
+    if (found) return found;
+    let best=null, bd=64;
+    for (const id of corder){ const c=CM[id]; if (c.area*k*k*.6 >= 40) continue;
+      const dx = c.px*k+S.tx-mx, dy = c.py*k+S.ty-my, dd = dx*dx+dy*dy; if (dd<bd){ bd=dd; best=BYC[id][0]; } }
+    if (best) return best;
+    const lon = (mx-S.tx)/k, lat = unprojY((my-S.ty)/k);
+    const i = Math.floor(lon+180), j = Math.floor(lat-SEA.lat0);
+    if (i<0||i>=SEA.nx||j<0||j>=SEA.ny) return null;
+    return cellZ.get(i+j*SEA.nx) || null;
+  }
+
+  /* ---------- interação do mapa ---------- */
+  let drag = null, moved = false;
+  canvas.addEventListener('mousedown', e => { drag = {x:e.clientX, y:e.clientY, tx:S.tx, ty:S.ty}; moved = false; canvas.classList.add('drag'); });
+  window.addEventListener('mouseup', e => {
+    if (drag && !moved && G){
+      const r = canvas.getBoundingClientRect(); const id = hit(e.clientX-r.left, e.clientY-r.top);
+      if (id) clickProv(id);
+    }
+    drag = null; canvas.classList.remove('drag');
+  });
+  function clickProv(id){
+    const a = Game.curActor();
+    if (id[0]!=='@' && G.actors[G.prov[id].o].out){ toast('Fora do cenário: este mapa regional não inclui '+CM[G.prov[id].c].name+'.'); return; }
+    if (S.mis){
+      if (S.mis.tg[id]){ const r = MIL.launch(a.id, S.mis.m, S.mis.la, id); toast(r.msg, 5200); endMove(); Game.recalcAll(); renderAll(); }
+      else toast('Alvo inválido para este míssil (alcance, guerra ou tipo de alvo).');
+      return;
+    }
+    if (S.move){
+      if (S.move.tg[id]){
+        const r = Game.moveUnits(a.id, S.move.from, S.move.list, id);
+        toast(r.msg, r.ok ? 5200 : 3600);
+        if (r.ok){ tut('move'); S.sel = id; endMove(); Game.recalcAll(); S.tab = 'prov'; renderAll(); if (r.battle && r.battle.rep) showReport(r.battle.rep); return; }
+      } else { const pl = Game.planMove(a.id, S.move.from, S.move.list, id); toast(pl.err || 'Destino inválido.'); }
+      return;
+    }
+    S.sel = id; if (a && id[0]!=='@' && G.prov[id].o!==a.id) tut('target');
+    if (id[0]==='@') S.tab = 'prov';
+    else if (!['prov','alvo','construir','recrutar'].includes(S.tab)) S.tab = 'prov';
+    renderAll();
+  }
+  function startMove(from, list){
+    const a = Game.curActor(); if (!a) return;
+    list = list.filter(x => x.n>0);
+    if (!list.length){ toast('Selecione unidades para mover.'); return; }
+    const tg = MIL.moveTargets(a.id, from, list);
+    if (!Object.keys(tg).length){ toast('Nenhum destino possível para essas unidades (já agiram? sem alcance? faltam transportes?).'); return; }
+    S.mis = null; S.move = {from, list, tg, pred:{}}; S.sel = from;
+    closeModal(); modalKind = null;
+    const n = list.reduce((s,x)=>s+x.n,0);
+    banner(`🎯 Movendo <b>${n}</b> unidade(s) de <b>${Game.lname(from)}</b> — 🟢 mover · 🔴 atacar. Passe o mouse num alvo vermelho para ver a chance de vitória. Terra: 1 província por turno (tanques 2).`);
+    if (S.k < 3) { S.k = 3; S.tx = S.W/2 - LX(from)*S.k; S.ty = S.H/2 - LY(from)*S.k; clampView(); }
+    redraw();
+  }
+  function startMissile(m, laKey){
+    const a = Game.curActor(); const la = MIL.launchers(a.id).find(x => x.k===laKey); if (!la) return;
+    const tg = MIL.launchTargets(a.id, m, la);
+    if (!Object.keys(tg).length){ toast('Nenhum alvo inimigo ao alcance deste lançador.'); return; }
+    S.move = null; S.mis = {m, la:laKey, from:la.loc, tg}; closeModal(); modalKind = null;
+    banner(`${MISSILES[m].ico} Lançando <b>${MISSILES[m].n}</b> de <b>${Game.lname(la.loc)}</b> (alcance ${MISSILES[m].rng}°) — clique num alvo vermelho.`);
+    redraw();
+  }
+  function banner(html){ $('#banner').innerHTML = html + ` <button id="bCancel" class="small danger">Cancelar (Esc)</button>`; $('#banner').style.display = 'block'; }
+  function endMove(){ S.move = null; S.mis = null; $('#banner').style.display = 'none'; redraw(); }
+  $('#banner').addEventListener('click', e => { if (e.target.id==='bCancel') endMove(); });
+  window.addEventListener('keydown', e => { if (e.key==='Escape' && (S.move||S.mis)) endMove(); });
+  window.addEventListener('mousemove', e => {
+    if (drag){
+      const dx = e.clientX-drag.x, dy = e.clientY-drag.y;
+      if (Math.abs(dx)+Math.abs(dy)>4) moved = true;
+      if (moved){ S.tx = drag.tx+dx; S.ty = drag.ty+dy; clampView(); redraw(); }
+    }
+    const r = canvas.getBoundingClientRect(); const tip = $('#tip');
+    if (e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom||!G||(drag&&moved)){ tip.style.display='none'; return; }
+    const id = hit(e.clientX-r.left, e.clientY-r.top);
+    if (!id){ tip.style.display='none'; return; }
+    const L = Game.LOC(id), me = Game.curActor();
+    let h = `<b>${Game.lname(id)}</b>`;
+    if (id[0]==='@'){ h += `<br><span class="muted">Zona marítima</span>`; }
+    else if (G.actors[L.o].out){ h += `<br><span class="muted">Fora do cenário (mapa regional)</span>`; }
+    else { const o = G.actors[L.o];
+      h += L.c!==o.id ? `<br><span class="muted">Sob controle de</span> ${o.name}` : `<br>${o.name}`;
+      h += `<br>PIB ${fmt(L.gdp*Game.pmult(id))} · ${fmtPop(L.pop)} · ${RES_NAMES[L.res]}<br>${TERRAIN[L.ter||'plan'].ico} ${TERRAIN[L.ter||'plan'].n}`;
+      if (L.b.length) h += `<br>${L.b.map(t=>BUILDINGS[t].ico).join(' ')}`;
+      if (me && o.id!==me.id) h += `<br>Opinião deles: <b>${Game.opinion(o.id, me.id)}</b>`; }
+    if (L.g.length) h += `<br>${L.g.map(g=>{ const hid = me && g.o!==me.id && Game.atWar(me.id,g.o) && UNITS[g.t].stealth; return hid ? '❓?' : `${UNITS[g.t].ico}${g.n}`; }).join(' ')}`;
+    if (S.move && S.move.tg[id]==='attack'){
+      if (!(id in S.move.pred)) S.move.pred[id] = MIL.predict(me.id, S.move.from, S.move.list, id, 30);
+      const p = S.move.pred[id];
+      if (p) h += `<br><b style="color:${p.win>.65?'#4fc27a':p.win>.35?'#e0b44a':'#e5584f'}">🎲 Vitória ~${Math.round(p.win*100)}%</b><br>Perdas previstas: você ~${p.lossA.toFixed(1)}, eles ~${p.lossD.toFixed(1)}${p.stealthHidden?'<br>⚠️ podem haver furtivos':''}`;
+    }
+    tip.innerHTML = h; tip.style.display = 'block';
+    tip.style.left = Math.min(r.width-270, e.clientX-r.left+14)+'px'; tip.style.top = Math.min(r.height-150, e.clientY-r.top+14)+'px';
+  });
+  canvas.addEventListener('mouseleave', () => { $('#tip').style.display='none'; });
+  canvas.addEventListener('wheel', e => { e.preventDefault(); const r = canvas.getBoundingClientRect(); zoomAt(e.clientX-r.left, e.clientY-r.top, e.deltaY<0 ? 1.25 : .8); }, {passive:false});
+  function zoomAt(mx,my,f){
+    const wx = (mx-S.tx)/S.k, wy = (my-S.ty)/S.k;
+    S.k *= f; clampView(); S.tx = mx - wx*S.k; S.ty = my - wy*S.k; clampView(); redraw();
+  }
+  $('#zoom').addEventListener('click', e => { const z = e.target.dataset.z; if (!z) return; if (z==='0'){ fit(); redraw(); } else zoomAt(S.W/2,S.H/2, z==='+'?1.5:1/1.5); });
+  window.addEventListener('resize', () => { resize(); clampView(); redraw(); });
+
+  /* ---------- helpers ---------- */
+  function toast(msg, ms){ if (msg===undefined || msg===null || String(msg)==='') return; const t=$('#toast'); t.textContent=msg; t.classList.add('show'); clearTimeout(toast.t); toast.t=setTimeout(()=>t.classList.remove('show'), ms||3200); }
+  const bar = (v, max, col) => `<div class="bar"><i style="width:${Math.max(0,Math.min(100,v/max*100))}%;${col?'background:'+col:''}"></i></div>`;
+  const pc = v => (v*100).toFixed(1)+'%';
+  const colStab = v => v>=60?'var(--ok)':v>=35?'var(--ac)':'var(--bad)';
+  function flag(a){ const ini = a.name.split(/\s+/).map(w=>w[0]).join('').slice(0,3).toUpperCase();
+    return flagUrl(a.id) ? `<div class="flag" style="background:${a.color};padding:0;overflow:hidden"><img src="${flagUrl(a.id)}" alt="" style="width:100%;height:100%;object-fit:cover"></div>` : `<div class="flag" style="background:${a.color}">${ini}</div>`; }
+  const FC = {};
+  function fimg(id){ if (!(id in FC)){ const u = flagUrl(id); if (!u){ FC[id] = null; } else { const i = new Image(); i.onload = redraw; i.src = u; FC[id] = i; } } return FC[id]; }
+  const me = () => Game.curActor();
+  const selActor = () => S.sel && S.sel[0]!=='@' && G.prov[S.sel] ? G.actors[G.prov[S.sel].o] : null;
+  const toProv = id => (id && id[0]==='@') ? id : PM[id] ? id : (BYC[id] ? BYC[id][0] : null);
+  function unitChips(P, owner){ return P.g.filter(g=>!owner||g.o===owner).map(g=>`<span data-tipu="${g.t}" style="${g.mv===G.turn?'opacity:.55':''}">${UNITS[g.t].ico} ${g.n}</span>`).join(''); }
+  function myUnitTotals(a){
+    const t = {}; let n = 0;
+    for (const id of Game.allLocs()){ Game.LOC(id).g.forEach(g => { if (g.o===a.id){ t[g.t] = (t[g.t]||0)+g.n; n += g.n; } }); }
+    return {t, n};
+  }
+  const adminOf = a => a.c.inc*Math.min(.15, .02*Math.sqrt(a.prov.length));
+  const balance = a => a.net !== undefined ? a.net : a.c.inc*(1-FISC.pubTotal(a)-a.bud.tech-a.bud.inv) - a.c.upkeep - adminOf(a);
+
+
+  /* ---------- tooltips ricos ---------- */
+  const tip2 = $('#tip2');
+  const strongWeak = t => {
+    const U = UNITS[t], st = MIL.us(me() ? me().id : null, t), good = [], bad = [];
+    const tg = ['tropas terrestres','aeronaves','navios'];
+    st.a.forEach((v,i) => { if (v >= 6) good.push(tg[i]); });
+    if (U.vs) for (const k in U.vs) good.push('bônus contra '+(UNITS[k]?UNITS[k].n:k));
+    if (st.d[0] <= 2 && U.dom!=='A') bad.push('ataques terrestres'); if (U.dom!=='A' && st.d[1] <= 1) bad.push('aviões e drones'); if (U.dom==='S' && st.d[2] <= 2) bad.push('outros navios');
+    if (U.dom==='A' && st.d[1] <= 2) bad.push('caças e antiaérea'); if (st.hp <= 3) bad.push('fogo pesado (pouca vida)');
+    const gt = [], bt = []; for (const k in TERRAIN){ const m = TERRAIN[k].m[t]; if (m >= 1.1) gt.push(TERRAIN[k].ico+' '+TERRAIN[k].n); else if (m && m <= .85) bt.push(TERRAIN[k].ico+' '+TERRAIN[k].n); }
+    return {good, bad, gt, bt};
+  };
+  function tipUnit(t){
+    const U = UNITS[t], a = me(), st = MIL.us(a ? a.id : null, t), sw = strongWeak(t);
+    const mats = U.mat ? Object.entries(U.mat).map(([r,q])=>`${RESOURCES[r].ico}${RESOURCES[r].n} ${q}`).join(', ') : '—';
+    const vet = a && a.xp && a.xp[t] ? `<br>⭐ Veterania: +${Math.round(Math.min(.3,a.xp[t]/300*.3)*100)}%` : '';
+    return `<b>${U.ico} ${U.n}</b> ${U.rare?'<span class="gold">★ rara</span>':''}<div class="small muted">${U.d_}</div>
+      <div class="small">⚔️ Ataque: terra <b>${st.a[0]}</b> · ar <b>${st.a[1]}</b> · mar <b>${st.a[2]}</b><br>🛡️ Defesa: terra <b>${st.d[0]}</b> · ar <b>${st.d[1]}</b> · mar <b>${st.d[2]}</b><br>❤️ Vida <b>${st.hp}</b> · ${U.dom==='L'?'movimento <b>'+st.mv+'</b>':U.dom==='A'?'alcance <b>'+st.mv+'°</b>':'saltos <b>'+st.mv+'</b>'}${st.crit?' · crítico '+Math.round(st.crit*100)+'%':''}${st.stealth?'<br>👁️ Furtivo (ataca primeiro)':''}${U.cap?'<br>📦 Carga: '+(U.cap.L?U.cap.L+' terrestres':U.cap.A+' aeronaves'):''}${U.launcher?'<br>🚀 Lança mísseis':''}${U.bomb?'<br>💥 Pode bombardear':''}${U.oneshot?'<br>💣 Consumido no ataque':''}${U.recon?'<br>🔭 Revela furtivos':''}</div>
+      ${sw.good.length?`<div class="small ok">✔ Forte contra: ${sw.good.join(', ')}</div>`:''}${sw.bad.length?`<div class="small bad">✘ Fraco contra: ${sw.bad.join(', ')}</div>`:''}${sw.gt.length?`<div class="small ok">Bom em: ${sw.gt.join(', ')}</div>`:''}${sw.bt.length?`<div class="small bad">Sofre em: ${sw.bt.join(', ')}</div>`:''}
+      <div class="small muted">Treina em: ${BUILDINGS[U.b]?BUILDINGS[U.b].ico+' '+BUILDINGS[U.b].n:'—'} · tecnologia ${U.tech}${U.only?' · '+U.only.join('/'):''}<br>Materiais: ${mats}${U.fuel?' · ⛽'+U.fuel+'/mês':''}${vet}</div>`;
+  }
+  function tipBuild(t){
+    const B = BUILDINGS[t]; const fx = Object.entries(B.fx).map(([k,v]) => `${k} ${v>0?'+':''}${typeof v==='number'&&Math.abs(v)<1?(v*100).toFixed(1)+'%':v}`).join(' · ');
+    const mat = BMAT[t] ? Object.entries(BMAT[t]).map(([r,q])=>`${RESOURCES[r].ico}${q}`).join(' ') : '—';
+    const up = BUP[t] ? Object.entries(BUP[t]).map(([r,q])=>`${RESOURCES[r].ico}${q}`).join(' ') : '—';
+    const rc = B.recipe ? RECIPES[B.recipe] : null;
+    return `<b>${B.ico} ${B.n}</b> <span class="muted small">(${BCAT[B.cat]})</span><div class="small muted">${B.d}</div><div class="small">Efeitos: ${fx||'—'}${B.lim?'<br>Limite: '+B.lim+' por nação':''}${B.coast?'<br>🌊 Só em costa':''}${B.res?'<br>Exige jazida: '+(B.res==='mineral'?'mineral':RES_NAMES[B.res]):''}<br>⏳ ${B.time} meses · materiais: ${mat}<br>Consumo mensal: ${up}${rc?'<br>🏭 Receita: '+Object.entries(rc.in).map(([r,q])=>RESOURCES[r].ico+q).join(' + ')+' → '+Object.entries(rc.out).map(([r,q])=>RESOURCES[r].ico+q).join(' '):''}${B.power?'<br>⚡ Gera '+B.power.out+' energia/mês':''}</div>`;
+  }
+
+  function tipRes(r){
+    const a = me(); if (!a) return ''; const R = RESOURCES[r], f = (a.flow||{})[r] || {p:0,c:0};
+    const prod = BUILD_ORDER.filter(b => (BUILDINGS[b].prod && BUILDINGS[b].prod[r]) || (BUILDINGS[b].recipe && RECIPES[BUILDINGS[b].recipe].out[r]) || (BUILDINGS[b].power && r==='energia') || (BUILDINGS[b].res && (BUILDINGS[b].res===r || (BUILDINGS[b].res==='mineral' && MINERALS.includes(r))))).map(b => BUILDINGS[b].emo+' '+BUILDINGS[b].n);
+    const cons = BUILD_ORDER.filter(b => (BUP[b] && BUP[b][r]) || (BUILDINGS[b].recipe && RECIPES[BUILDINGS[b].recipe].in[r]) || (BUILDINGS[b].power && BUILDINGS[b].power.in.includes(r))).map(b => BUILDINGS[b].emo+' '+BUILDINGS[b].n);
+    const users = [...UNIT_ORDER.filter(t => UNITS[t].mat && UNITS[t].mat[r]).map(t => UNITS[t].emo), ...MIS_ORDER.filter(m => MISSILES[m].mat[r]).map(m => MISSILES[m].emo)];
+    const emb = Economy_embargoes(r);
+    return `<b>${R.ico} ${R.n}</b> ${R.raw?'':'<span class="muted small">(industrial)</span>'}<div class="small">Estoque <b>${(a.res[r]||0).toFixed(1)}</b> · +${f.p.toFixed(1)} / −${f.c.toFixed(1)} por mês<br>Preço de mercado: ${fmt(G.mkt[r].p)} (base ${fmt(G.mkt[r].base)})${a.short&&a.short[r]?'<br><span class="bad">⚠ falta '+Math.round(a.short[r]*100)+'% da demanda</span>':''}</div>
+      ${prod.length?`<div class="small ok">Produzido por: ${prod.join(', ')}</div>`:''}${cons.length?`<div class="small bad">Consumido por: ${cons.join(', ')}</div>`:''}${users.length?`<div class="small muted">Usado em: ${users.join(' ')}</div>`:''}<div class="small muted">Consumo base: população, bens, indústrias e tropas (combustível).${emb}</div>`;
+  }
+  const Economy_embargoes = r => { const a = me(); const n = a ? ECO.embargoCount(a.id, r) : 0; return n ? `<br><span class="bad">🚫 ${n} embargo(s) contra você: compras ${Math.round(Math.min(1.2,.3*n)*100)}% mais caras.</span>` : ''; };
+  function techParts(a){
+    const c = a.c, g = GOVS[a.gov], m = c.m, eff = Math.max(.4, Math.min(1.3, .4 + c.gpc/40000));
+    const mult = (g.tech + m.tech - 1), perMonth = Math.max(0, a.bud.tech*Game.TECH_K*mult*eff/Math.pow(a.tech,Game.TECH_EXP));
+    return `<b>Pesquisa: nível ${a.tech.toFixed(2)}</b><div class="small">Orçamento de pesquisa: <b>${Math.round(a.bud.tech*100)}%</b> da receita<br>Regime (${g.nome}): ×${g.tech}<br>Universidades, leis, líderes e políticas: ${m.tech>=0?'+':''}${Math.round(m.tech*100)}%<br>Eficiência (riqueza por habitante): ×${eff.toFixed(2)}<br>Freio do nível atual: ÷${Math.pow(a.tech,Game.TECH_EXP).toFixed(2)}<hr style="border-color:#27374a">Avanço: <b>+${perMonth.toFixed(3)}</b> por mês (~${(perMonth*12).toFixed(2)} por ano)</div>`;
+  }
+  function infamyParts(a){
+    return `<b>Infâmia ${Math.round(a.infamy)} · traições ${a.traitor.toFixed(1)}</b><div class="small">Sobe com: guerra sem casus belli (+8), quebrar pactos (+5 a +12), trair aliados (+20), espionagem descoberta (+3), ataques nucleares (+40), anexações (+4).<br>Efeitos: aceitação de tratados cai, opinião mundial piora (−0,32 por ponto) e países viram casus belli contra você acima de 35.<br>Desce sozinha: ${(.35*(1+(a.c.m.infdecay||0))).toFixed(2)} por mês. Traição desce bem mais devagar.</div>`;
+  }
+
+  function netParts(a){
+    const c = a.c, f = a.fin, proj = !f;
+    const F = f || {inc:c.inc, pub:FISC.pubTotal(a)*c.inc, tech:a.bud.tech*c.inc, inv:a.bud.inv*c.inc, upk:c.upkeep, adm:adminOf(a), drain:0, trade:0};
+    const rows = [['Arrecadação de impostos', F.inc], ['Serviços públicos (16 áreas)', -F.pub], ['Dinheiro impresso', F.print||0], ['Juros da dívida', -(F.intr||0)], ['Pesquisa', -F.tech], ['Investimento', -F.inv], ['Manutenção das tropas', -F.upk], ['Administração do Estado', -F.adm], ['Comércio de recursos (vendas − compras)', F.trade||0], ['Gastos ociosos / inflação do caixa', -F.drain]];
+    const sum = rows.reduce((s,r)=>s+r[1],0);
+    const real = a.net !== undefined ? a.net : sum, other = real - sum;
+    if (Math.abs(other) > Math.max(.01, Math.abs(real)*.02)) rows.push(['Outros (prédios, ajuda, acordos, vassalagem…)', other]);
+    const col = v => v>0?'ok':v<0?'bad':'';
+    return `<b>Saldo mensal${proj?' (projeção)':' do último mês'}</b><div class="small">${rows.filter(r=>Math.abs(r[1])>=.0005).map(r=>`<div style="display:flex;justify-content:space-between;gap:14px"><span>${r[0]}</span><b class="${col(r[1])}">${r[1]>=0?'+':'−'}${fmt(Math.abs(r[1]))}</b></div>`).join('')}<hr style="border-color:#27374a"><div style="display:flex;justify-content:space-between"><span>Saldo</span><b class="${col(real)}">${real>=0?'+':'−'}${fmt(Math.abs(real))}</b></div></div><div class="small muted">Tesouro acima de 6 meses de receita perde 5% do excesso por mês. Serviços públicos sobem até +12 pontos com o tempo.</div>`;
+  }
+  function inflParts(a){
+    const t = a.itarget===undefined ? a.infl : a.itarget, c = a.c;
+    const rows = [['Base', 2], ['Economia aquecida / recessão', (Math.max(0,c.growth-.035)*1.3 + Math.min(0,c.growth)*1.6)*100], ['Dinheiro impresso', a.cb.print*55], ['Déficit monetizado', a.treasury<0 ? Math.min(4, -a.treasury/Math.max(c.inc,.01)*.4) : 0],
+      ['Escassez de bens', ((a.short.alimentos||0)*1.5 + (a.short.bens||0) + (a.short.combustivel||0) + (a.short.energia||0)*.8)], ['Guerras', c.ws*.4], ['IVA e tarifas', (c.m.infl||0)*100], ['Subsídios', -a.sp.subsidios*25], ['Juros do banco central', -(a.cb.rate-.04)*50]];
+    return `<b>Inflação: ${(a.infl*100).toFixed(1)}% ao ano — ${FISC.label(a.infl)[0]}</b><div class="small">Meta do mês (pontos %):${rows.filter(r=>Math.abs(r[1])>=.05).map(r=>`<div style="display:flex;justify-content:space-between;gap:14px"><span>${r[0]}</span><b class="${r[1]>0?'bad':'ok'}">${r[1]>=0?'+':'−'}${Math.abs(r[1]).toFixed(1)}</b></div>`).join('')}<div style="display:flex;justify-content:space-between"><span>Meta</span><b>${(t*100).toFixed(1)}%</b></div></div><div class="small muted">A inflação converge devagar para a meta. Inflação corrói o tesouro (e a dívida); deflação encarece a dívida e trava o crescimento.</div>`;
+  }
+  function tipStats(kind){
+    const a = me(); if (!a) return '';
+    const list = kind==='stab' ? Game.stabParts(a) : kind==='growth' ? a.c.gp : null;
+    if (kind==='net') return netParts(a);
+    if (kind==='infl') return inflParts(a);
+    if (kind==='tech') return techParts(a);
+    if (kind==='infamy') return infamyParts(a);
+    if (kind==='inc'){ const c = a.c; return `<b>Receita mensal</b><div class="small">PIB/12 = ${fmt(c.gdp/12)}<br>× imposto ${Math.round(a.tax*100)}%<br>× (1 ${c.m.inc>=0?'+':'−'} ${Math.abs(c.m.inc*100).toFixed(1)}% bônus)<br>× (1 − ${(c.corr*50).toFixed(0)}% corrupção)${a.stab<30?'<br>× 0,8 (instabilidade)':''}<br>= <b>${fmt(c.inc)}</b></div>`; }
+    const fmtv = v => kind==='stab' ? (v>=0?'+':'')+v.toFixed(1) : (v>=0?'+':'')+(v*100).toFixed(2)+'%';
+    const tot = list.reduce((s,p)=>s+p[1],0);
+    return `<b>${kind==='stab'?'De onde vem a estabilidade (alvo)':'De onde vem o crescimento anual'}</b><div class="small">${list.filter(p=>Math.abs(p[1])>1e-6||kind==='stab').map(p=>`<div style="display:flex;justify-content:space-between;gap:14px"><span>${p[0]}</span><b class="${p[1]>0?'ok':p[1]<0?'bad':''}">${fmtv(p[1])}</b></div>`).join('')}<hr style="border-color:#27374a"><div style="display:flex;justify-content:space-between"><span>Total${kind==='stab'?' (alvo)':''}</span><b>${kind==='stab'?Math.max(0,Math.min(100,tot)).toFixed(1):(Math.max(-.12,Math.min(.11,tot))*100).toFixed(2)+'%'}</b></div></div>`;
+  }
+  document.addEventListener('mouseover', e => {
+    if (!G) return;
+    const el = e.target.closest && e.target.closest('[data-tipu],[data-tipb],[data-tips],[data-tipr]'); if (!el){ tip2.style.display = 'none'; return; }
+    const html = el.dataset.tipu ? tipUnit(el.dataset.tipu) : el.dataset.tipb ? tipBuild(el.dataset.tipb) : el.dataset.tipr ? tipRes(el.dataset.tipr) : tipStats(el.dataset.tips);
+    if (!html){ tip2.style.display = 'none'; return; }
+    tip2.innerHTML = html; tip2.style.display = 'block';
+    const r = el.getBoundingClientRect(), tw = 330;
+    let x = r.left - tw - 8; if (x < 8) x = Math.min(innerWidth - tw - 8, r.right + 8);
+    tip2.style.left = Math.max(8, x) + 'px'; tip2.style.top = Math.max(8, Math.min(innerHeight - tip2.offsetHeight - 8, r.top)) + 'px';
+  });
+  document.addEventListener('mouseleave', () => { tip2.style.display = 'none'; });
+  window.addEventListener('scroll', () => { tip2.style.display = 'none'; }, true);
+
+  /* ---------- barra superior ---------- */
+  function renderTop(){
+    const a = me(); const el = $('#stats');
+    let h = `<div class="chip">📅 <b>${MESES[G.month]}/${G.year}</b></div>`;
+    if (G.region && G.region!=='mundo') h += `<div class="chip" title="${REGIONS[G.region].d}">${REGIONS[G.region].n}</div>`;
+    if (G.players.length>1) h += `<div class="chip">🎮 <b>${G.players[G.cur].name}</b></div>`;
+    if (a){
+      const c = a.c, bal = balance(a);
+      h += `<div class="chip">${a.name}</div>
+        <div class="chip" data-tips="net">💰 <b>${fmt(a.treasury)}</b> <span class="${bal>=0?'ok':'bad'} small">${bal>=0?'+':'−'}${fmt(Math.abs(bal))}/m</span></div>
+        <div class="chip">📈 <b>${fmt(c.gdp)}</b></div>
+        <div class="chip">🪖 <b>${Math.round(c.pts)}</b></div>
+        <div class="chip ${a.stab<30?'bad':a.stab>60?'ok':''}">❤️ <b>${Math.round(a.stab)}</b></div>
+        ${a.infamy>5?`<div class="chip bad">😈 <b>${Math.round(a.infamy)}</b></div>`:''}
+        ${Game.warsOf(a.id).length?`<div class="chip bad">⚔️ <b>${Game.warsOf(a.id).length}</b></div>`:''}
+        ${Object.keys(a.short||{}).length?`<div class="chip bad" title="Escassez">📦 falta ${Object.keys(a.short).map(r=>RESOURCES[r].ico).join('')}</div>`:''}`;
+    } else h += `<div class="chip">Observando o mundo</div>`;
+    el.innerHTML = h;
+    $('#bEnd').textContent = NET.isOn() ? ((NET.role()==='host' ? NET.S.ready.H : NET.S.me.ready) ? '⏳ Aguardando… (cancelar)' : 'Fim do turno ➜') : (G.players.length>1 && G.cur < G.players.length-1) ? 'Passar a vez ➜' : 'Fim do turno ➜';
+    $('#bAuto').textContent = S.auto ? '⏸ Parar' : '▶ Auto';
+  }
+  function renderModes(){
+    $('#modes').innerHTML = MODES.map(([k,n]) => `<button data-m="${k}" class="${S.mode===k?'on':''}">${n}</button>`).join('');
+    const L = {
+      terreno:Object.keys(TERRAIN).map(k=>`<span><i style="background:${TERCOL[k]}"></i>${TERRAIN[k].n}</span>`).join(''), politico:'Cada cor é uma nação · listras = vassalo · zoom revela províncias', pib:'<i style="background:rgb(30,50,80)"></i>pobre <i style="background:rgb(240,200,70)"></i>rico',
+      militar:'<i style="background:rgb(40,45,70)"></i>fraco <i style="background:rgb(230,70,60)"></i>forte', tropas:'▲ = nº de unidades na província (borda amarela = suas, vermelha = inimigas)',
+      construcoes:'<i style="background:rgb(60,70,95)"></i>vazia <i style="background:rgb(110,210,120)"></i>terrenos usados · só suas províncias', governo: Object.keys(GOVS).map(g=>`<span><i style="background:${GOVCOL[g]}"></i>${GOVS[g].nome.split(' ')[0]}</span>`).join(''),
+      relacao:'<i style="background:rgb(200,50,50)"></i>hostil <i style="background:rgb(120,120,120)"></i>neutro <i style="background:rgb(60,200,110)"></i>amigo · azul = você',
+      guerra:'<i style="background:#4a9be0"></i>você <i style="background:#e5584f"></i>inimigo <i style="background:#4fc27a"></i>aliado <i style="background:#e0b44a"></i>vassalo <i style="background:#a9622e"></i>outras guerras'
+    };
+    $('#legend').innerHTML = L[S.mode];
+  }
+  $('#modes').addEventListener('click', e => { const m = e.target.dataset.m; if (m){ S.mode = m; renderModes(); redraw(); } });
+
+  function renderTabs(){
+    const a = me();
+    $('#tabs').innerHTML = TABS.map(([k,n]) => `<button data-t="${k}" class="${S.tab===k?'on':''}">${n}${k==='mundo'&&a&&G.offers.some(o=>o.to===a.id)?'<span class="dot"></span>':''}${k==='militar'&&a&&a.calls.length?'<span class="dot"></span>':''}</button>`).join('');
+  }
+  $('#tabs').addEventListener('click', e => { const b = e.target.closest('button'); if (b){ S.tab = b.dataset.t; renderAll(); } });
+  let lastNews = null;
+  function playNews(){
+    if (!G || !G.news.length) return;
+    const fresh = []; for (const n of G.news){ if (n===lastNews) break; fresh.push(n); if (fresh.length>25) break; }
+    if (lastNews===null){ lastNews = G.news[0]; return; }
+    lastNews = G.news[0];
+    const me0 = Game.curActor(); const rel = fresh.filter(n => !n.minor || (me0 && n.who.includes(me0.id)));
+    const has = t => rel.some(n => n.type===t);
+    if (rel.some(n => n.type==='nuke')) SFX.play('nuke');
+    else if (rel.some(n => n.type==='ending')) {}
+    else if (rel.some(n => n.type==='battle' && /Míssil|míssil|🛰️|🎯|🧨|🌊|🌀|🔥|☄️|🌍|interceptado/.test(n.text))) SFX.play('missile');
+    else if (rel.some(n => n.type==='battle' && n.text.startsWith('🚩'))) SFX.play('capture');
+    else if (has('battle')) SFX.play('battle');
+    else if (has('betray')) SFX.play('betray'); else if (has('war')) SFX.play('war'); else if (has('peace')) SFX.play('peace'); else if (has('build')) SFX.play('build');
+  }
+  function renderAll(){ renderTop(); renderTabs(); renderPanel(); redraw(); checkModals(); playNews(); }
+  function renderPanel(){
+    const p = $('#panel'); const keep = p.scrollTop; const a = me(); let h = '';
+    if (!a && ['nacao','economia','politica','politicas','militar','objetivo'].includes(S.tab)) h = '<p class="muted">Você não tem uma nação neste momento.</p>';
+    else switch (S.tab){
+      case 'nacao': h = tabNacao(a); break; case 'economia': h = a ? tabEconomia(a) : ''; break; case 'politica': h = tabPolitica(a); break; case 'militar': h = tabMilitar(a); break;
+      case 'prov': h = tabProv(a); break; case 'alvo': h = tabAlvo(a); break; case 'objetivo': h = tabObjetivo(a); break;
+      case 'politicas': h = a ? tabPoliticas(a) : ''; break; case 'construir': h = tabConstruir(a); break; case 'recrutar': h = tabRecrutar(a); break;
+      case 'mundo': h = tabMundo(a); break; case 'noticias': h = tabNoticias(a); break;
+    }
+    p.innerHTML = h; p.scrollTop = keep;
+  }
+
+  /* ----- Economia ----- */
+  const tenths = v => (v*100).toFixed(1).replace('.',',')+'%';
+  function ecoSliders(a){
+    const row = (key, lab, tip, val, max, extra) => `<div class="sl eco" title="${tip}"><label>${lab}</label><input type="range" min="0" max="${Math.round(max*1000)}" value="${Math.round(val*1000)}" data-sl="${key}" data-sc="1000"><output>${tenths(val)}</output><span class="est" id="st_${key.replace('.','_')}">${extra||''}</span></div>`;
+    return T_ORDER.map(k => { const T = TAXES[k], dk = FISC.dK(a,k);
+      return row('tx.'+k, T.ico+' '+T.n, T.d_, a.tx[k], T.max, `<small class="${dk>.003?'bad':dk<-.003?'ok':'muted'}">rende ${tenths(T.w*a.tx[k])} do PIB</small>`); }).join('');
+  }
+  const spStatus = (a,k) => { const U = SPENDS[k]; if (!U.need) return `<small class="muted">${a.sp[k]>0?'ativo':'desligado'}</small>`; const e = FISC.e(a,k), r = a.sp[k]/FISC.need(a,k);
+    return `<small class="${e<-.08?'bad':e>.08?'ok':'muted'}">${e<-.08?'⚠ abaixo do necessário':e>.08?'✔ acima do necessário':'adequado'} (${Math.round(r*100)}%)</small>`; };
+  function ecoTop(a){
+    const c = a.c, F = a.fin || {inc:c.inc, pub:FISC.pubTotal(a)*c.inc, tech:a.bud.tech*c.inc, inv:a.bud.inv*c.inc, upk:c.upkeep, adm:adminOf(a), drain:0, trade:0}, bal = balance(a), lab = FISC.label(a.infl);
+    const exp = F.pub + F.tech + F.inv + F.upk + F.adm;
+    return `<div class="grid">
+      <div class="card" data-tips="inc"><div class="l">Receita / mês</div><div class="v">US$ ${fmt(c.inc)}</div><div class="small muted">impostos ${tenths(a.tax)} do PIB${FISC.yieldF(a)<.99?' · <span class="bad">evasão '+Math.round((1-FISC.yieldF(a))*100)+'%</span>':''}</div></div>
+      <div class="card" data-tips="net"><div class="l">Saldo / mês</div><div class="v ${bal>=0?'ok':'bad'}">${bal>=0?'+':'−'}${fmt(Math.abs(bal))}</div><div class="small muted">despesas ${fmt(exp)} · tesouro ${fmt(a.treasury)}</div></div>
+      <div class="card" data-tips="infl"><div class="l">Inflação</div><div class="v ${lab[1]}">${(a.infl*100).toFixed(1)}%</div><div class="small muted">${lab[0]}</div></div>
+      <div class="card" data-tips="growth"><div class="l">Crescimento</div><div class="v ${c.growth>=0?'ok':'bad'}">${c.growth>=0?'▲':'▼'} ${pc(c.growth)}</div><div class="small muted">juros ${tenths(a.cb.rate)}</div></div></div>`;
+  }
+  function tabEconomia(a){
+    Game.recalc(a); const g = GOVS[a.gov];
+    const sp = S_ORDER.map(k => { const U = SPENDS[k];
+      return `<div class="sl eco" title="${U.d_}"><label>${U.ico} ${U.n}</label><input type="range" min="0" max="${Math.round(U.max*1000)}" value="${Math.round(a.sp[k]*1000)}" data-sl="sp.${k}" data-sc="1000"><output>${tenths(a.sp[k])}</output><span class="est" id="st_sp_${k}">${spStatus(a,k)}</span></div>`; }).join('');
+    return `<div id="ecoTop">${ecoTop(a)}</div>
+    <h3>Pacotes rápidos</h3>
+    <div class="row" style="flex-wrap:wrap">${Object.keys(FISC.presets).map(k => `<button class="small" data-a="fpre" data-n="${k}" title="${FISC.presets[k].d}">${FISC.presets[k].n}</button>`).join('')}</div>
+    <h3>💰 Impostos <small class="muted">(teto do regime: ${tenths(g.taxmax)} do PIB)</small></h3>
+    ${ecoSliders(a)}
+    <div class="small muted">Cada imposto pesa diferente na estabilidade, no crescimento e nos preços. Acima de 36% do PIB aparece evasão fiscal.</div>
+    <h3>🏛️ Gastos públicos <small class="muted">(% da receita)</small></h3>
+    ${sp}
+    <div class="small">Total em serviços: <b id="spTot">${tenths(FISC.pubTotal(a))}</b> da receita. Cortar abaixo do <i>necessário</i> (que cresce com a renda e o envelhecimento) piora estabilidade e crescimento; gastar acima rende cada vez menos.</div>
+    <h3>🔬 Pesquisa e 🏗️ Investimento</h3>
+    <div class="sl eco"><label>🔬 Pesquisa</label><input type="range" min="0" max="300" value="${Math.round(a.bud.tech*1000)}" data-sl="tech" data-sc="1000"><output>${tenths(a.bud.tech)}</output></div>
+    <div class="sl eco"><label>🏗️ Investimento</label><input type="range" min="0" max="300" value="${Math.round(a.bud.inv*1000)}" data-sl="inv" data-sc="1000"><output>${tenths(a.bud.inv)}</output></div>
+    <h3>🏦 Banco central</h3>
+    <div class="sl eco" title="Juros altos esfriam a inflação mas freiam o crescimento e encarecem a dívida. Juros baixos estimulam, mas aquecem os preços."><label>Taxa de juros</label><input type="range" min="0" max="250" value="${Math.round(a.cb.rate*1000)}" data-sl="cb.rate" data-sc="1000"><output>${tenths(a.cb.rate)}</output></div>
+    <div class="sl eco" title="Imprimir dinheiro: a cada mês entra essa fração da receita no caixa, mas a inflação dispara."><label>🖨️ Imprimir moeda</label><input type="range" min="0" max="300" value="${Math.round(a.cb.print*1000)}" data-sl="cb.print" data-sc="1000"><output>${tenths(a.cb.print)}</output></div>
+    <div class="small muted">Meta: inflação entre 1% e 4,5%. Acima de 5% o povo reclama; acima de 8% o crescimento sofre; deflação (preços caindo) trava consumo e encarece as dívidas. Corte juros e use subsídios contra a deflação; suba juros, pare de imprimir e corte déficits contra a inflação.</div>`;
+  }
+  function ecoUpdate(a){
+    const t = $('#ecoTop'); if (t) t.innerHTML = ecoTop(a);
+    S_ORDER.forEach(k => { const e = $('#st_sp_'+k); if (e) e.innerHTML = spStatus(a,k); });
+    T_ORDER.forEach(k => { const e = $('#st_tx_'+k); if (e){ const dk = FISC.dK(a,k); e.innerHTML = `<small class="${dk>.003?'bad':dk<-.003?'ok':'muted'}">rende ${tenths(TAXES[k].w*a.tx[k])} do PIB</small>`; const inp = e.parentNode.querySelector('input'); if (inp && +inp.value !== Math.round(a.tx[k]*1000)){ inp.value = Math.round(a.tx[k]*1000); inp.nextElementSibling.textContent = tenths(a.tx[k]); } } });
+    const tt = $('#spTot'); if (tt) tt.textContent = tenths(FISC.pubTotal(a));
+  }
+
+  /* ----- Nação ----- */
+  function tabNacao(a){
+    Game.recalc(a); const c = a.c, g = GOVS[a.gov], bal = balance(a);
+    const provs = a.prov.slice().sort((x,y)=>G.prov[y].gdp-G.prov[x].gdp);
+    let h = `<div class="hd">${flag(a)}<div><div class="t">${a.name}</div><div class="s">${g.ico} ${g.nome} · Capital: ${PM[a.capP].n}</div></div></div>
+    <div class="grid">
+      <div class="card" data-tips="growth"><div class="l">PIB</div><div class="v">US$ ${fmt(c.gdp)}</div><div class="small ${c.growth>=0?'ok':'bad'}">${c.growth>=0?'▲':'▼'} ${pc(c.growth)} ao ano</div></div>
+      <div class="card"><div class="l">População</div><div class="v">${fmtPop(c.pop)}</div><div class="small muted">PIB per capita US$ ${Math.round(c.gpc).toLocaleString('pt-BR')}</div></div>
+      <div class="card" data-tips="net"><div class="l">Tesouro</div><div class="v ${a.treasury<0?'bad':''}">US$ ${fmt(a.treasury)}</div><div class="small ${bal>=0?'ok':'bad'}">${bal>=0?'+':'−'}${fmt(Math.abs(bal))} por mês</div></div>
+      <div class="card" data-tips="infl"><div class="l">Inflação</div><div class="v ${FISC.label(a.infl)[1]}">${(a.infl*100).toFixed(1)}% <small>/ano</small></div><div class="small muted">${FISC.label(a.infl)[0]} · juros ${(a.cb.rate*100).toFixed(1)}%</div></div>
+      <div class="card" data-tips="inc"><div class="l">Receita mensal</div><div class="v">US$ ${fmt(c.inc)}</div><div class="small muted">Corrupção ${Math.round(c.corr*100)}%</div></div>
+      <div class="card" data-tips="stab"><div class="l">Estabilidade</div><div class="v" style="color:${colStab(a.stab)}">${Math.round(a.stab)}</div>${bar(a.stab,100,colStab(a.stab))}</div>
+      <div class="card"><div class="l">Aprovação do governo</div><div class="v" style="color:${colStab(a.appr)}">${Math.round(a.appr)}%</div>${bar(a.appr,100,colStab(a.appr))}</div>
+      <div class="card" data-tips="tech"><div class="l">Tecnologia</div><div class="v">${a.tech.toFixed(2)} <small>/ 10</small></div>${bar(a.tech,10)}</div>
+      <div class="card" data-tips="infamy"><div class="l">Infâmia / Traição</div><div class="v ${a.infamy>30?'bad':''}">${Math.round(a.infamy)} <small>· traições ${a.traitor.toFixed(1)}</small></div>${bar(a.infamy,100,'var(--bad)')}</div>
+    </div>
+    <h3>Orçamento do Estado</h3>
+    <div class="small">Impostos <b>${Math.round(a.tax*100)}%</b> do PIB · serviços públicos <b>${Math.round(FISC.pubTotal(a)*100)}%</b> da receita · pesquisa <b>${Math.round(a.bud.tech*100)}%</b> · investimento <b>${Math.round(a.bud.inv*100)}%</b> · inflação <b class="${FISC.label(a.infl)[1]}">${(a.infl*100).toFixed(1)}%</b> · juros <b>${(a.cb.rate*100).toFixed(1)}%</b></div>
+    <div class="row" style="flex-wrap:wrap;margin-top:6px"><button class="primary" data-a="tab" data-t="economia">💹 Abrir painel de Economia</button></div>
+    <div class="small muted">Tropas custam ${fmt(c.upkeep)}/mês. O saldo vai ao tesouro, com o qual você <b>constrói</b> e <b>recruta</b>.</div>
+    <div class="row" style="flex-wrap:wrap;margin-top:8px"><button class="primary" data-a="scrB">🏗️ Tela de construções</button><button class="primary" data-a="scrT">🪖 Tela de tropas</button></div>
+    <h3>Ações rápidas</h3>
+    <div class="row" style="flex-wrap:wrap">
+      <button class="small" data-a="act" data-n="propaganda" title="Custa 1 mês de receita">📢 Propaganda (+5 estab.)</button>
+      <button class="small" data-a="act" data-n="infra" title="Custa 3 meses de receita">🏗️ Infraestrutura</button>
+      <button class="small" data-a="act" data-n="mobilizar" title="Custa 1,5 mês de receita">🚩 Mobilizar tropas</button>
+      <button class="small" data-a="act" data-n="nuclear">☢️ ${a.nprog>0?'Programa nuclear ('+a.nprog+'m)':'Programa nuclear'}</button>
+    </div>
+    <h3>Províncias (${a.prov.length})</h3><div class="list">${provs.slice(0,12).map(t => `<div style="cursor:pointer" data-a="sel" data-id="${t}"><span class="grow">${PM[t].n}${t===a.capP?' <span class="gold">★</span>':''} <span class="small">${G.prov[t].b.map(b=>BUILDINGS[b].ico).join('')}</span></span><span class="muted small">${fmt(G.prov[t].gdp*Game.pmult(t))}</span></div>`).join('')}${provs.length>12?`<div class="muted small">… e mais ${provs.length-12} (veja a tela de construções)</div>`:''}</div>`;
+    const vs = Game.liveActors().filter(x => x.vassalOf===a.id);
+    if (vs.length) h += `<h3>Vassalos</h3><div class="list">${vs.map(v=>`<div><span class="grow">${v.name}</span><button class="small" data-a="sel" data-id="${v.capP}">Ver</button></div>`).join('')}</div>`;
+    if (a.vassalOf) h += `<p class="bad">Você é vassalo de ${Game.nm(a.vassalOf)}: paga 20% da receita.</p>`;
+    if (a.tm.length) h += `<h3>Efeitos temporários</h3><div class="chips">${a.tm.map(t => `<span>${t.why}: ${t.k} ${t.v>0?'+':''}${(t.v*100).toFixed(1)}% (${t.left}m)</span>`).join('')}</div>`;
+    return h;
+  }
+
+  function leaderCard(a, r){
+    const l = a.leaders[r];
+    const tr = l.traits.map(t => `<span title="${Object.entries(TRAITS[t].fx).map(([k,v])=>k+' '+(v>0?'+':'')+v).join(', ')}">${TRAITS[t].nome}</span>`).join('');
+    const rn = r==='exec' ? 'Poder Executivo' : r==='leg' ? 'Poder Legislativo' : r==='jud' ? 'Poder Judiciário' : ROLES[r].nome;
+    return `<div class="card" style="margin:6px 0"><div class="row"><div class="grow"><div class="small muted">${rn}</div>
+      <div style="font-weight:600">${Game.titleOf(a,r)} ${l.name}</div><div class="chips">${tr}<span>${Math.round(l.age)} anos</span></div></div>
+      <div style="width:120px"><div class="small muted">Lealdade ${l.loyal}</div>${bar(l.loyal,100)}</div>
+      ${r!=='exec'?`<div style="display:flex;flex-direction:column;gap:3px"><button class="small" data-a="act" data-n="demitir" data-r="${r}">Substituir</button><button class="small" data-a="act" data-n="subornar" data-r="${r}">Comprar lealdade</button></div>`:''}</div></div>`;
+  }
+
+  /* ----- Militar ----- */
+  function tabMilitar(a){
+    const c = a.c, ut = myUnitTotals(a);
+    const rank = Game.liveActors().sort((x,y)=>Game.power(y)-Game.power(x));
+    const pos = rank.findIndex(x=>x.id===a.id)+1;
+    let h = `<h3>Forças armadas</h3><div class="grid">
+      <div class="card"><div class="l">Unidades</div><div class="v">${ut.n.toLocaleString('pt-BR')}</div><div class="small muted">${Math.round(c.pts)} pontos · limite ${Math.round(c.manCap)}</div></div>
+      <div class="card"><div class="l">Poder militar</div><div class="v">${Math.round(Game.power(a)).toLocaleString('pt-BR')}</div><div class="small muted">#${pos} do mundo</div></div>
+      <div class="card"><div class="l">Tecnologia militar</div><div class="v">${a.tech.toFixed(2)}</div><div class="small muted">+${Math.round((a.tech-1)*12)}% de eficácia em combate</div></div>
+      <div class="card"><div class="l">🚀 Mísseis</div><div class="v">${MIS_ORDER.reduce((s,m)=>s+(a.mis[m]||0),0)}</div><div class="small muted">☢️ ${a.mis.nuclear||0} nucleares${a.nprog>0?' · programa '+a.nprog+'m':''}</div></div>
+      <div class="card"><div class="l">Manutenção</div><div class="v">${fmt(c.upkeep)}/m</div><div class="small muted">preço por ponto: ${fmt(c.pp)}</div></div>
+      <div class="card"><div class="l">Cansaço de guerra</div><div class="v ${a.wear>40?'bad':''}">${Math.round(a.wear)}</div>${bar(a.wear,100,'var(--bad)')}</div></div>
+    <div class="chips" style="margin-top:6px">${UNIT_ORDER.filter(t=>ut.t[t]).map(t=>`<span data-tipu="${t}">${UNITS[t].ico} ${ut.t[t]}</span>`).join('')||'<span>Sem tropas</span>'}</div>
+    <div class="row" style="margin-top:8px"><button class="primary" data-a="scrT">🪖 Tela de tropas</button><button data-a="scrB">🏗️ Construções</button></div>`;
+    if (a.calls.length){
+      h += `<h3>📯 Convocações de aliados</h3>`;
+      a.calls.forEach((cl,i) => { const w = G.wars.find(x=>x.id===cl.war); if (!w) return;
+        h += `<div class="war"><b>${Game.nm(cl.from)}</b> pede sua ajuda ${cl.side==='def'?'contra a agressão de':'na guerra contra'} <b>${Game.nm(cl.side==='def'?w.leadA:w.leadD)}</b>.
+        <div class="row"><button class="small danger" data-a="call" data-i="${i}" data-j="1">Entrar na guerra</button><button class="small" data-a="call" data-i="${i}" data-j="0">Recusar (honra −)</button></div></div>`; });
+    }
+    const ws = Game.warsOf(a.id);
+    h += `<h3>Guerras (${ws.length})</h3>`;
+    if (!ws.length) h += `<p class="muted">Você está em paz. Selecione uma província inimiga e use <b>Alvo</b> para declarar guerra; depois mova tropas até a fronteira e ataque.</p>`;
+    ws.forEach(w => {
+      const sc = w.score; const col = n => G.actors[n] ? G.actors[n].name : '—';
+      h += `<div class="war"><b>${col(w.leadA)}</b> ⚔️ <b>${col(w.leadD)}</b> <span class="muted small">(${w.n} meses)</span>
+        <div class="small">Atacantes: ${w.att.map(col).join(', ')}<br>Defensores: ${w.def.map(col).join(', ')}</div>
+        <div class="score"><i style="${sc>=0?`left:50%;width:${sc/2}%;background:#e5584f`:`right:50%;width:${-sc/2}%;background:#4a9be0`}"></i><b></b></div>
+        <div class="small muted">← defensores · placar ${Math.round(sc)} · atacantes → (a guerra termina em ±100: tome províncias, principalmente a capital)</div>
+        ${(w.leadA===a.id||w.leadD===a.id)?`<div class="row"><button class="small" data-a="peace" data-w="${w.id}">🕊️ Propor paz</button></div>`:'<div class="small muted">Só o líder do lado negocia a paz.</div>'}
+        ${w.pending?'<div class="gold small">⏳ Aguardando você decidir os termos de paz.</div>':''}</div>`;
+    });
+    h += `<h3>Maiores potências militares</h3><div class="list">${rank.slice(0,10).map((x,i)=>`<div><span style="width:22px" class="muted">${i+1}</span><span class="grow">${x.name}</span><span class="muted small">${Math.round(Game.power(x)).toLocaleString('pt-BR')} ${x.mis&&x.mis.nuclear?'☢️'+x.mis.nuclear:''}</span></div>`).join('')}</div>`;
+    return h;
+  }
+
+  /* ----- Alvo (nação) ----- */
+  function tabAlvo(a){
+    const T = selActor();
+    if (!T) return '<p class="muted">Clique em uma província no mapa para ver a nação dona e agir (diplomacia, guerra, espionagem).</p>';
+    Game.recalc(T);
+    const mine = a && T.id===a.id;
+    const ut = myUnitTotals(T);
+    let h = `<div class="hd">${flag(T)}<div><div class="t">${T.name}</div><div class="s">${GOVS[T.gov].ico} ${GOVS[T.gov].nome}${T.id!==G.prov[S.sel].c?` · província de ${CM[G.prov[S.sel].c].name}`:''}</div></div></div>`;
+    if (T.vassalOf) h += `<div class="small gold">Vassalo de ${Game.nm(T.vassalOf)}</div>`;
+    h += `<div class="grid">
+      <div class="card"><div class="l">PIB</div><div class="v">${fmt(T.c.gdp)}</div></div>
+      <div class="card"><div class="l">População</div><div class="v">${fmtPop(T.c.pop)}</div></div>
+      <div class="card"><div class="l">Tropas</div><div class="v">${ut.n} <small>poder ${Math.round(Game.power(T))}</small></div></div>
+      <div class="card"><div class="l">Tecnologia${T.mis.nuclear?' · ☢️':''}</div><div class="v">${T.tech.toFixed(1)} <small>${T.mis.nuclear?'· '+T.mis.nuclear+' mísseis nucleares':''}</small></div></div>
+      <div class="card"><div class="l">Estabilidade</div><div class="v" style="color:${colStab(T.stab)}">${Math.round(T.stab)}</div></div>
+      <div class="card"><div class="l">Infâmia</div><div class="v ${T.infamy>30?'bad':''}">${Math.round(T.infamy)}</div></div></div>
+    <div class="small muted" style="margin-top:6px">Líder: <b>${Game.leaderName(T,'exec')}</b> · ${T.prov.length} província(s)</div>`;
+    const e = Game.endingDef(T.goal); if (e) h += `<div class="small" style="margin-top:4px">🏆 Objetivo declarado: <b class="gold">${e.nome}</b></div>`;
+    if (!a || mine){ if (mine) h += `<p class="muted">Este é o seu país. Use as abas <b>Nação</b>, <b>Política</b> e <b>Militar</b>.</p>`; return h; }
+    const op = Game.opinion(T.id, a.id), op2 = Game.opinion(a.id, T.id), reach = Game.reach(a.id, T.id);
+    const tr = ['alliance','nap','trade'].filter(t => Game.hasTr(t,a.id,T.id));
+    const san1 = G.tr.some(x=>x.t==='sanction'&&x.a===a.id&&x.b===T.id), san2 = G.tr.some(x=>x.t==='sanction'&&x.a===T.id&&x.b===a.id);
+    const war = Game.atWar(a.id,T.id);
+    h += `<h3>Relação</h3><div class="row"><div class="grow">Opinião deles de você <b style="color:${op>=0?'var(--ok)':'var(--bad)'}">${op}</b></div><div class="grow">Opinião sua <b>${op2}</b></div></div>
+      <div class="chips">${tr.map(t=>`<span>${t==='alliance'?'🤝 Aliança':t==='nap'?'📜 Pacto de não-agressão':'📦 Acordo comercial'}</span>`).join('')}${san1?'<span>🚫 Você os sanciona</span>':''}${san2?'<span>🚫 Eles sancionam você</span>':''}${war?'<span style="background:#6b2a2c">⚔️ EM GUERRA</span>':''}${reach?`<span>Fronteira ${reach==='land'?'terrestre':'marítima'}</span>`:'<span>Sem fronteira</span>'}</div>`;
+    h += `<h3>Diplomacia</h3><div class="row" style="flex-wrap:wrap">`;
+    if (!war){
+      const btn = (t,label) => { const ev = Game.diploEval(a.id,T.id,t); return `<button class="small" data-a="treaty" data-t="${t}" title="${ev.why.join(' ').replace(/"/g,'')}">${label} <span class="${ev.ok?'ok':'bad'}">${ev.ok?'✔':'✘'}</span></button>`; };
+      if (!tr.includes('alliance')) h += btn('alliance','🤝 Aliança');
+      if (!tr.includes('nap') && !tr.includes('alliance')) h += btn('nap','📜 Pacto não-agressão');
+      if (!tr.includes('trade')) h += btn('trade','📦 Acordo comercial');
+      h += btn('vassal','👑 Pedir vassalagem');
+      h += `<button class="small" data-a="aid" title="Dá 1 mês de receita; +25 de opinião">🎁 Ajuda externa</button>`;
+      h += san1 ? `<button class="small" data-a="unsanction">Suspender sanções</button>` : `<button class="small" data-a="sanction">🚫 Sancionar</button>`;
+      tr.forEach(t => h += `<button class="small danger" data-a="breaktr" data-t="${t}">💔 Romper ${t==='alliance'?'aliança':t==='nap'?'pacto':'acordo'}</button>`);
+    } else h += `<span class="muted small">Em guerra: mova tropas até a fronteira, ataque as províncias dele e negocie a paz na aba Militar.</span>`;
+    h += `</div><div class="small muted">Passe o mouse nos botões para ver o motivo da aceitação/recusa.</div><h3>Guerra</h3>`;
+    const err = Game.canDeclare(a.id, T.id); const cb = Game.casusBelli(a.id, T.id);
+    const betr = Game.hasTr('alliance',a.id,T.id) ? '🗡️ TRAIÇÃO a um aliado! (+infâmia severa)' : Game.hasTr('nap',a.id,T.id) ? '🗡️ Quebra de pacto (+infâmia)' : '';
+    const callAl = Game.alliesOf(T.id).filter(x => G.actors[x] && x!==a.id).map(Game.nm);
+    h += `<div class="small">${cb?`<span class="ok">Casus belli: ${cb}</span>`:'<span class="bad">Sem casus belli: +8 infâmia e relações pioram.</span>'}${betr?`<br><span class="bad">${betr}</span>`:''}${callAl.length?`<br>Aliados que podem intervir: ${callAl.join(', ')}`:''}</div>
+      <div class="row"><button class="danger" data-a="war" ${err?'disabled title="'+err+'"':''}>⚔️ Declarar guerra a ${T.name}</button></div>${err?`<div class="small muted">${err}</div>`:''}
+      <div class="small muted">Força: você ${Math.round(Game.power(a))} × ${Math.round(Game.power(T))} deles.</div>
+      <h3>Operações secretas</h3><div class="small muted">Intervalo de ${Math.max(1,3-Math.floor(a.bs.spy))} meses. ${a.cd.spy>0?'<b>Recesso: '+a.cd.spy+'m</b>':''}</div>`;
+    Object.keys(Game.SPY).forEach(k => { const s = Game.SPY[k]; const cost = Math.max(.08, a.inc*s.cost*.35);
+      h += `<div class="law"><div class="row"><div class="grow"><div class="n">${s.ico} ${s.nome}</div><div class="d">${s.desc}</div></div><div style="text-align:right"><button class="small" data-a="spy" data-o="${k}" ${a.cd.spy>0?'disabled':''}>${fmt(cost)}</button><div class="small muted">risco ${Math.round(s.risk*100)}%+</div></div></div></div>`; });
+    if (MIS_ORDER.some(m => a.mis[m]>0)) h += `<h3>🚀 Mísseis</h3><button class="danger" data-a="scrM">🚀 Abrir central de mísseis</button><div class="small muted">Escolha o lançador e clique no alvo. ☢️ O ataque nuclear devasta a província e o mundo vira contra você.</div>`;
+    return h;
+  }
+
+  /* ----- Objetivo ----- */
+  function tabObjetivo(a){
+    const p = Game.endingProgress(a.id); let h = '';
+    if (!p) h += `<p class="muted">Você não escolheu um final.</p>`;
+    else {
+      h += `<h3>Seu final</h3><div class="card"><div class="t gold" style="font-size:17px">🏆 ${p.e.nome}</div><div class="small muted">${p.e.desc}</div>
+        <div style="margin-top:6px">${p.pct?`${(p.have*100).toFixed(1)}% de ${(p.need*100).toFixed(0)}% necessários`:`${p.have} de ${p.need} necessários (${p.total} na lista)`}</div>${bar(Math.min(1,p.frac),1)}</div>`;
+      if (p.list.length) h += `<div class="chips" style="margin-top:6px">${p.list.map(x => `<span style="cursor:pointer;${p.missing.includes(x)?'':'background:#1f5a38'}" data-a="sel" data-id="${x}">${p.missing.includes(x)?'⬜':'✅'} ${CM[x].name}</span>`).join('')}</div><div class="small muted">Um país conta como seu quando você (ou um vassalo) controla ao menos metade das províncias dele.</div>`;
+    }
+    h += `<h3>Trocar de final</h3><div class="small muted">Você pode mudar o objetivo a qualquer momento.</div>`;
+    Game.endingsFor(a.id).forEach(e => { h += `<div class="law ${a.goal===e.id?'on':''}"><div class="row"><div class="grow"><div class="n">${e.nome}</div><div class="d">${e.desc}</div></div><button class="small" data-a="goal" data-id="${e.id}" ${a.goal===e.id?'disabled':''}>${a.goal===e.id?'Atual':'Escolher'}</button></div></div>`; });
+    h += `<h3>Competidores</h3>`;
+    Game.liveActors().filter(x => x.goal && x.id!==a.id).forEach(x => {
+      const q = Game.endingProgress(x.id); if (!q) return;
+      h += `<div class="law"><div class="row"><div class="grow"><b>${x.name}</b> ${x.human>=0?'<span class="gold small">(jogador)</span>':''}<div class="d">${q.e.nome}</div>${bar(Math.min(1,q.frac),1,q.frac>.7?'var(--bad)':'')}</div><div class="small muted">${Math.round(q.frac*100)}%</div></div></div>`; });
+    return h;
+  }
+
+  /* ----- Mundo ----- */
+
+  function chartBlock(){
+    const H = G.hist; const m = S.chartM || 'gdp';
+    let h = `<h3>📈 Evolução</h3><div class="row" style="flex-wrap:wrap">${[['gdp','PIB'],['pw','Poder militar'],['prov','Províncias']].map(([k,n])=>`<button class="small ${m===k?'primary':''}" data-a="chartm" data-m="${k}">${n}</button>`).join('')}</div>`;
+    if (!H || H.t.length < 3) return h + '<p class="muted small">Os gráficos aparecem após alguns meses de jogo (um ponto por trimestre).</p>';
+    const ids = (G.track||[]).filter(id => H.s[id]); const W = 400, HT = 170, pl = 40, pb = 18, pt = 8;
+    const t0 = H.t[0], t1 = H.t[H.t.length-1] || t0+1;
+    let mx = 1; ids.forEach(id => H.s[id][m].forEach(v => { if (v>mx) mx = v; }));
+    const X = t => pl + (t-t0)/(t1-t0||1)*(W-pl-8), Y = v => HT-pb - v/mx*(HT-pb-pt);
+    const meId = G.players.length ? G.players[Math.min(G.cur,G.players.length-1)].cid : null;
+    const fm = v => m==='gdp' ? fmt(v) : m==='pw' ? (v>=1000?(v/1000).toFixed(1)+'k':v) : v;
+    let svg = `<svg viewBox="0 0 ${W} ${HT}" style="width:100%;background:#0b141e;border-radius:8px;border:1px solid var(--line)">`;
+    for (let i=0;i<=4;i++){ const v = mx*i/4, y = Y(v); svg += `<line x1="${pl}" x2="${W-8}" y1="${y}" y2="${y}" stroke="#223244" stroke-width="1"/><text x="${pl-4}" y="${y+3}" text-anchor="end" fill="#8a9bb0" font-size="9">${fm(Math.round(v))}</text>`; }
+    for (let i=0;i<=4;i++){ const t = t0+(t1-t0)*i/4; svg += `<text x="${X(t)}" y="${HT-5}" text-anchor="middle" fill="#8a9bb0" font-size="9">${Math.round(t)}</text>`; }
+    ids.forEach(id => { const A = G.actors[id]; const col = A ? A.color : (CM[id] ? Game.colorOf(id) : '#888'); const ser = H.s[id][m];
+      const pts = ser.map((v,i) => X(H.t[i]).toFixed(1)+','+Y(v).toFixed(1)).join(' ');
+      svg += `<polyline points="${pts}" fill="none" stroke="${col}" stroke-width="${id===meId?3.2:1.5}" opacity="${id===meId?1:.85}" stroke-linejoin="round"/>`; });
+    svg += '</svg>';
+    h += svg + `<div class="chips" style="margin-top:6px">${ids.map(id => { const A = G.actors[id]; const col = A ? A.color : Game.colorOf(id); const last = H.s[id][m][H.s[id][m].length-1];
+      return `<span style="${id===meId?'outline:1px solid var(--ac)':''}"><i style="display:inline-block;width:9px;height:9px;border-radius:2px;background:${col};margin-right:4px"></i>${CM[id]?CM[id].name:id}: <b>${fm(last)}</b>${A?'':' ✖'}</span>`; }).join('')}</div>`;
+    return h;
+  }
+  function tabMundo(a){
+    const W = Game.worldTotals();
+    const rk = Game.liveActors().map(x => ({x, g:Game.actorGdp(x)})).sort((p,q)=>q.g-p.g).slice(0,12);
+    let h = '';
+    if (a && G.offers.some(o=>o.to===a.id)){
+      h += `<h3>📨 Propostas recebidas</h3>`;
+      G.offers.forEach((o,i) => { if (o.to!==a.id) return;
+        const txt = o.type==='deal' ? ((o.deal.s===o.from ? 'quer te vender ' : 'quer te comprar ') + o.deal.q + ' ' + RESOURCES[o.deal.r].ico + RESOURCES[o.deal.r].n + '/mês a ' + fmt(o.deal.p) + ' por ' + o.deal.left + ' meses') : o.type==='peace' ? 'propõe paz' : o.type==='alliance' ? 'propõe uma aliança' : o.type==='nap' ? 'propõe um pacto de não-agressão' : 'propõe um acordo comercial';
+        h += `<div class="law"><div class="row"><div class="grow"><b>${Game.nm(o.from)}</b> ${txt}.</div><button class="small good" data-a="offer" data-i="${i}" data-y="1">Aceitar</button><button class="small" data-a="offer" data-i="${i}" data-y="0">Recusar</button></div></div>`; });
+    }
+    if (G.cartels.length) h += `<h3>🛢️ Cartéis</h3><div class="list">${G.cartels.map(c=>`<div><span class="grow"><b>${c.n}</b> ${RESOURCES[c.r].ico} <span class="small muted">${c.m.length} membros · ${Math.round((c.share||0)*100)}% da produção</span></span></div>`).join('')}</div>`;
+    h += `<h3>⚓ Estreitos estratégicos</h3><div class="list">${Game.STR.map(S2 => { const st = (G.str && G.str[S2.id]) || {}; return `<div style="cursor:pointer" data-a="sel" data-id="${S2.zone}"><span class="grow"><b>${S2.n}</b> <span class="small muted">${st.holder?'frota de '+Game.nm(st.holder):'sem frota'}</span></span>${st.blocked?'<b class="bad">🚧 bloqueado</b>':'<span class="ok small">aberto</span>'}</div>`; }).join('')}</div><div class="small muted">Clique para ver no mapa. Posicione frotas lá: quem controla pode bloquear em guerra e o preço do petróleo e dos bens sobe para todos.</div>
+    <h3>Maiores economias</h3><div class="list">${rk.map((r,i)=>`<div style="cursor:pointer" data-a="sel" data-id="${r.x.capP}"><span class="muted" style="width:22px">${i+1}</span><span class="flag" style="width:16px;height:16px;border-width:1px;background:${r.x.color}"></span><span class="grow">${r.x.name}</span><span class="small muted">${(r.g/W.gdp*100).toFixed(1)}% · US$ ${fmt(r.g)}</span></div>`).join('')}</div>`;
+    h += `<h3>Guerras no mundo (${G.wars.length})</h3>`;
+    if (!G.wars.length) h += `<p class="muted">Paz mundial… por enquanto.</p>`;
+    G.wars.forEach(w => { h += `<div class="war"><b>${Game.nm(w.leadA)}</b>${w.att.length>1?` +${w.att.length-1}`:''} ⚔️ <b>${Game.nm(w.leadD)}</b>${w.def.length>1?` +${w.def.length-1}`:''} <span class="muted small">placar ${Math.round(w.score)}</span></div>`; });
+    const adj = {}; G.tr.filter(t=>t.t==='alliance').forEach(t => { (adj[t.a]=adj[t.a]||new Set()).add(t.b); (adj[t.b]=adj[t.b]||new Set()).add(t.a); });
+    const vis = new Set(), groups = [];
+    Object.keys(adj).forEach(k => { if (vis.has(k)) return; const comp=[], st=[k]; vis.add(k); while(st.length){ const x=st.pop(); comp.push(x); adj[x].forEach(y=>{ if(!vis.has(y)){vis.add(y);st.push(y);} }); } if (comp.length>=3) groups.push(comp); });
+    h += `<h3>Blocos de aliança</h3>`;
+    groups.sort((x,y)=>y.length-x.length).slice(0,6).forEach(g => { const gd = g.reduce((s,x)=>s+(G.actors[x]?Game.actorGdp(G.actors[x]):0),0); h += `<div class="law"><div class="n">${g.length} nações · PIB ${fmt(gd)}</div><div class="d">${g.slice(0,14).map(Game.nm).join(', ')}${g.length>14?'…':''}</div></div>`; });
+    if (!groups.length) h += `<p class="muted">Nenhum bloco relevante.</p>`;
+    h = chartBlock() + h;
+    h += `<div class="row" style="margin-top:14px"><button data-a="save">💾 Salvar / carregar</button><button data-a="menu" class="danger">☰ Menu</button></div>`;
+    return h;
+  }
+  function tabNoticias(a){
+    const f = S.newsF || 'imp';
+    const list = G.news.filter(n => f==='all' || (f==='head' ? (n.imp>=2 || (a && n.who.includes(a.id) && !n.minor)) : (n.imp>=1 || (a && n.who.includes(a.id) && !n.minor)))).slice(0, 160);
+    let h = `<div class="row" style="flex-wrap:wrap">${[['head','🔥 Manchetes'],['imp','⭐ Importantes'],['all','📃 Tudo']].map(([k,n])=>`<button class="small ${f===k?'primary':''}" data-a="newsf" data-f="${k}">${n}</button>`).join('')}<span class="muted small">${list.length} item(ns)</span></div><div class="news">`;
+    list.forEach(n => { const mineN = a && n.who.includes(a.id); h += `<div class="${n.type} ${mineN?'mine':''} ${n.imp>=2?'imp2':''}"><span class="when">${MESES[n.m]}/${n.y}</span>${n.text}</div>`; });
+    return h + '</div>';
+  }
+
+  /* ----- Governo (sistema, poderes, parlamento, leis) ----- */
+  function tabPolitica(a){
+    const g = GOVS[a.gov];
+    let h = `<h3>Sistema de governo</h3>
+    <div class="card"><div class="t gold" style="font-size:16px">${g.ico} ${g.nome}</div><div class="small muted">${g.desc}</div>
+      <div class="chips" style="margin-top:6px"><span>Crescimento ${(g.eco*100).toFixed(1)}%</span><span>Militar ×${g.mil}</span><span>Imposto máx. ${Math.round(g.taxmax*100)}%</span><span>Pesquisa ×${g.tech}</span><span>Diplomacia ×${g.dip}</span><span>Cansaço de guerra ×${g.cw}</span><span>Corrupção ${Math.round(g.corr*100)}%</span><span>Liberdade ${Math.round(g.lib*100)}%</span></div></div>
+    <div class="row"><select id="govSel" class="grow">${Object.keys(GOVS).map(k=>`<option value="${k}" ${k===a.gov?'selected':''}>${GOVS[k].ico} ${GOVS[k].nome}</option>`).join('')}</select><button data-a="gov" class="danger">Reformar regime</button></div>
+    <div class="small muted">${Object.keys(GOVS).length} regimes disponíveis. Custa 2,5 meses de receita, derruba estabilidade, troca os 3 poderes e refaz o parlamento. ${a.cd.reform>0?'Em transição: '+a.cd.reform+'m.':''}</div>`;
+    h += rosterHtml(a);
+    h += `<div class="row" style="flex-wrap:wrap">
+      <button class="small" data-a="act" data-n="eleicao">🗳️ Campanha de popularidade</button>
+      <button class="small" data-a="act" data-n="elec_antecip">🗳️ Antecipar eleições</button>
+      <button class="small danger" data-a="act" data-n="dissolver">🏛️ Dissolver parlamento</button>
+      <button class="small danger" data-a="act" data-n="aparelhar">⚖️ Aparelhar judiciário</button></div>
+    <div class="small muted">Risco mensal de golpe: <b class="${Game.coupRisk(a)>1?'bad':''}">${Game.coupRisk(a).toFixed(1)}%</b>.</div>`;
+    if (a.parl){
+      const P = a.parl, sz = P.size;
+      h += coalHtml(a);
+    }
+    h += `<h3>Leis (${Object.keys(LAWS).length})</h3><div class="small muted">Intervalo mínimo de 3 meses entre propostas. ${a.cd.law>0?'<b>Recesso: '+a.cd.law+'m</b>':''}</div>`;
+    Object.keys(LAWS).forEach(k => {
+      const L = LAWS[k], on = !!a.laws[k]; const ch = Game.lawChance(a,k,!on);
+      h += `<div class="law ${on?'on':''}"><div class="row"><div class="grow"><div class="n">${L.ico} ${L.nome} ${on?'<span class="ok small">● em vigor</span>':''}</div><div class="d">${L.desc}</div></div>
+        <div style="text-align:right"><button class="small ${on?'':'good'}" data-a="law" data-k="${k}" data-on="${on?0:1}">${on?'Revogar':'Propor'}</button><div class="small muted">${ch.sup!=null&&GOVS[a.gov].lib>=.3?Math.round(ch.sup*100)+'% apoio · ':''}${Math.round(ch.pass*100)}% aprov.${ch.block>0?' · '+Math.round(ch.block*100)+'% veto':''}</div></div></div></div>`;
+    });
+    return h;
+  }
+
+  /* ----- Roster político com arrastar e soltar ----- */
+  const FXL = {eco:['Crescimento', v => (v>=0?'+':'−')+Math.abs(v*100).toFixed(1)+'%'], est:['Estabilidade', v => (v>=0?'+':'−')+Math.abs(v).toFixed(1)], inc:['Receita', v => (v>=0?'+':'−')+Math.abs(v*100).toFixed(0)+'%'],
+    mil:['Poder militar', v => (v>=0?'+':'−')+Math.abs(v*100).toFixed(0)+'%'], tech:['Pesquisa', v => (v>=0?'+':'−')+Math.abs(v*100).toFixed(0)+'%'], dip:['Diplomacia', v => (v>=0?'+':'−')+Math.abs(v*100).toFixed(0)+'%'],
+    corr:['Corrupção', v => (v>=0?'+':'−')+Math.abs(v*100).toFixed(0)+'%'], lib:['Liberdade', v => (v>=0?'+':'−')+Math.abs(v*100).toFixed(0)+'%']};
+  const ROLE_N = {exec:'Chefe de governo', leg:'Legislativo', jud:'Judiciário', defesa:'Ministro da Defesa', econ:'Ministro da Economia', exterior:'Ministro do Exterior'};
+  const stars = n => { const k = Math.max(1, Math.min(5, 3+n)); return '★'.repeat(k)+'☆'.repeat(5-k); };
+  const traitChips = l => l.traits.map(t => `<span title="${Object.entries(TRAITS[t].fx).map(([k,v])=>k+' '+(v>0?'+':'')+v).join(', ')}">${TRAITS[t].nome}</span>`).join('');
+  function fxDelta(a, traits, role){
+    const nw = Game.roleFx(traits, role), od = Game.roleFx(a.leaders[role].traits, role), out = [];
+    for (const k in FXL){ const d = (nw[k]||0) - (od[k]||0); if (Math.abs(d) > 1e-6) out.push([k, d]); }
+    return out;
+  }
+  const fxHtml = list => list.length ? list.map(([k,d]) => `<span class="${(k==='corr'?d<0:d>0)?'ok':'bad'}">${FXL[k][0]} ${FXL[k][1](d)}</span>`).join(' · ') : '<span class="muted">sem mudança nos efeitos</span>';
+  function bestRole(c){ let br = null, bs = -9; ['exec','defesa','econ','exterior','leg','jud'].forEach(r => { const f = Game.fitScore(c.traits, r); if (f > bs){ bs = f; br = r; } }); return [br, bs]; }
+  function rosterHtml(a){
+    const pool = Game.ensurePool(a), lib = GOVS[a.gov].lib, sel = S.pick;
+    const slot = r => { const l = a.leaders[r], f = Game.fitScore(l.traits, r), isEx = r==='exec';
+      return `<div class="slot" data-slot="${r}"><div class="small muted">${ROLE_N[r]} — ${Game.titleOf(a,r)}</div>
+        <div class="lead" draggable="${!isEx}" data-drag="slot:${r}"><b>${l.name}</b> <span class="small muted">${Math.round(l.age)} anos</span><div class="chips">${traitChips(l)}</div>
+        <div class="small"><span class="gold" title="Adequação ao cargo">${stars(f)}</span> · lealdade ${l.loyal} · popularidade ${l.pop}</div>${bar(l.loyal,100)}</div>
+        <div class="pv small muted">${isEx ? (lib>=.6 ? 'Solte um candidato aqui para <b>apoiá-lo</b> nas próximas eleições.' : 'Solte um candidato aqui para escolher o <b>sucessor</b> (custa 3 meses de receita).') : 'Solte um candidato aqui para nomeá-lo; solte outro cargo para trocar.'}${isEx && a.endorse ? '<div class="gold">Apoio: '+a.endorse.name+'</div>' : ''}</div>
+        ${sel ? `<button class="small good" data-a="nom" data-r="${r}">Nomear selecionado aqui</button>` : ''}</div>`; };
+    const cand = c => { const [br, bs] = bestRole(c);
+      return `<div class="cand ${sel===c.id?'sel':''}" draggable="true" data-drag="cand:${c.id}" data-a="pick" data-id="${c.id}"><div><b>${c.name}</b> <span class="small muted">${Math.round(c.age)} anos</span></div><div class="chips">${traitChips(c)}</div>
+        <div class="small muted">Melhor em: <b>${ROLE_N[br]}</b> <span class="gold">${stars(bs)}</span> · lealdade ${c.loyal}</div></div>`; };
+    return `<h3>Os Três Poderes e o Gabinete</h3>
+    <div class="small muted">🖱️ <b>Arraste</b> um candidato do banco para um cargo (ou clique no candidato e depois em “Nomear”). Arraste um cargo sobre outro para trocá-los; arraste um titular para o banco para demiti-lo. Ao passar sobre um cargo você vê o efeito da troca.</div>
+    <div class="roster">${['exec','leg','jud','defesa','econ','exterior'].map(slot).join('')}</div>
+    <h3>Banco de candidatos <small class="muted">(${pool.length})</small></h3>
+    <div class="poolz" data-pool="1">${pool.map(cand).join('') || '<div class="muted small">Vazio.</div>'}<div class="small muted poolhint">Solte aqui um titular para demiti-lo (um substituto sorteado assume).</div></div>
+    <div class="row" style="flex-wrap:wrap"><button class="small" data-a="poolnew">🔎 Buscar novos nomes (0,5 mês de receita)</button>
+      <button class="small" data-a="act" data-n="subornar" data-r="leg" title="+25 de lealdade do legislativo">💰 Comprar lealdade (Leg.)</button><button class="small" data-a="act" data-n="subornar" data-r="jud">💰 Comprar lealdade (Jud.)</button></div>`;
+  }
+  function coalHtml(a){
+    const P = a.parl, sz = P.size, sh = POL.govShare(a);
+    const chip = (p,i) => `<div class="party" draggable="true" data-drag="party:${i}" style="border-left:6px solid ${p.c}"><b>${p.n}</b>${i===P.lead?' <span class="gold small">★ chefe</span>':''}<div class="small muted">${p.e<-.2?'esquerda':p.e>.2?'direita':'centro'} · ${p.s<-.2?'liberal':p.s>.2?'autoritário':'moderado'} · <b>${Math.round(p.seat*sz)}</b> cadeiras (${Math.round(p.seat*100)}%)</div></div>`;
+    return `<h3>Parlamento (${sz} cadeiras)</h3>
+    <div style="display:flex;height:16px;border-radius:5px;overflow:hidden;margin:6px 0">${P.p.map((p,i)=>`<div title="${p.n}" style="width:${p.seat*100}%;background:${p.c};${P.gov.includes(i)?'':'opacity:.5'}"></div>`).join('')}</div>
+    <div class="small">Governo tem <b class="${sh>=.5?'ok':'bad'}">${Math.round(sh*100)}%</b> das cadeiras${sh<.5?' — <b class="bad">minoria: leis passam com mais dificuldade</b>':''}. 🖱️ Arraste os partidos entre as colunas para montar a coalizão (custa 0,4 mês de receita; intervalo de 3 meses).</div>
+    <div class="coal"><div class="coalcol" data-coal="gov"><div class="small gold">🏛️ Governo</div>${P.p.map((p,i)=>P.gov.includes(i)?chip(p,i):'').join('')}</div>
+      <div class="coalcol" data-coal="opp"><div class="small muted">🗣️ Oposição</div>${P.p.map((p,i)=>P.gov.includes(i)?'':chip(p,i)).join('')}</div></div>
+    <div class="small muted">A coalizão do governo vota com o Executivo; os demais votam por ideologia. ${GOVS[a.gov].plebiscito?'Neste regime as leis vão a plebiscito.':''}</div>`;
+  }
+  const dnd = {id:null};
+  function dropDone(r){ if (r){ toast(r.msg, 4200); } Game.recalcAll(); renderAll(); }
+  document.addEventListener('dragstart', e => { const t = e.target.closest && e.target.closest('[data-drag]'); if (!t) return; dnd.id = t.dataset.drag; S.dragId = dnd.id; e.dataTransfer.setData('text/plain', dnd.id); e.dataTransfer.effectAllowed = 'move'; t.classList.add('dragging'); });
+  document.addEventListener('dragend', e => { dnd.id = null; document.querySelectorAll('.dragging,.over').forEach(x => x.classList.remove('dragging','over')); });
+  function dzone(e){ return e.target.closest && e.target.closest('[data-slot],[data-pool],[data-coal]'); }
+  document.addEventListener('dragover', e => {
+    const z = dzone(e); if (!z || !dnd.id) return; e.preventDefault(); z.classList.add('over');
+    if (z.dataset.slot && z.dataset.pvid !== dnd.id){ z.dataset.pvid = dnd.id; const a = me(), pv = z.querySelector('.pv'), [k, v] = dnd.id.split(':');
+      if (pv && a){ if (k==='cand'){ const c = a.pool.find(x => x.id===+v); if (c && z.dataset.slot!=='exec') pv.innerHTML = `<b>${c.name}</b> no cargo: <span class="gold">${stars(Game.fitScore(c.traits, z.dataset.slot))}</span><br>${fxHtml(fxDelta(a, c.traits, z.dataset.slot))}`; else if (c) pv.innerHTML = `Apoiar/escolher <b>${c.name}</b>: ${fxHtml(fxDelta(a, c.traits, 'exec'))}`; }
+        else if (k==='slot' && v !== z.dataset.slot && z.dataset.slot!=='exec'){ pv.innerHTML = `Trocar <b>${ROLE_N[v]}</b> ⇄ <b>${ROLE_N[z.dataset.slot]}</b>`; } } }
+  });
+  document.addEventListener('dragleave', e => { const z = dzone(e); if (z && !z.contains(e.relatedTarget)){ z.classList.remove('over'); delete z.dataset.pvid; } });
+  document.addEventListener('drop', e => {
+    const z = dzone(e); if (!z || !dnd.id) return; e.preventDefault(); z.classList.remove('over'); const a = me(); if (!a) return; const [k, v] = dnd.id.split(':'); dnd.id = null;
+    if (z.dataset.slot){ if (k==='cand') return dropDone(Game.appoint(a.id, z.dataset.slot, +v)); if (k==='slot') return dropDone(Game.swapRoles(a.id, v, z.dataset.slot)); }
+    if (z.dataset.pool && k==='slot'){ if (v==='exec') return dropDone({msg:'O chefe de governo não pode ser demitido aqui.'}); return dropDone(Game.appoint(a.id, v, 'new')); }
+    if (z.dataset.coal && k==='party') return dropDone(POL.moveParty(a.id, +v, z.dataset.coal==='gov'));
+  });
+  /* ----- Políticas nacionais e doutrina ----- */
+  function tabPoliticas(a){
+    let h = `<div class="small muted">Mudar uma política custa meio mês de receita e −2 de estabilidade; depois há 4 meses de espera. ${a.cd.pol>0?'<b class="bad">Aguarde '+a.cd.pol+'m.</b>':''}</div>`;
+    for (const cat in POLICIES){ const P = POLICIES[cat];
+      h += `<h3>${P.n}</h3><div class="row" style="flex-wrap:wrap;gap:5px">`;
+      for (const k in P.o){ const o = P.o[k]; const on = a.pol[cat]===k;
+        h += `<button class="small ${on?'primary':''}" data-a="pol" data-c="${cat}" data-o="${k}" title="${o.d}" ${on?'disabled':''}>${o.n}</button>`; }
+      h += `</div><div class="small muted">${P.o[a.pol[cat]].d}</div>`;
+    }
+    h += `<h3>🎖️ Doutrina militar (estratégias do atWar)</h3><div class="small muted">Troca custa 1 mês de receita; o Estado-Maior leva 12 meses para aceitar outra. ${a.cd.doc>0?'<b class="bad">Aguarde '+a.cd.doc+'m.</b>':''}</div>`;
+    for (const k in DOCTRINES){ const D = DOCTRINES[k]; const on = a.doc===k;
+      h += `<div class="law ${on?'on':''}"><div class="row"><div class="grow"><div class="n">${D.n} ${on?'<span class="ok small">● atual</span>':''}</div><div class="d">${D.d}</div></div>${on?'':`<button class="small" data-a="doc" data-k="${k}">Adotar</button>`}</div></div>`; }
+    return h;
+  }
+  /* ----- Local (província ou zona marítima) ----- */
+  function tabProv(a){
+    if (!S.sel || !Game.LOC(S.sel)) return '<p class="muted">Clique numa província ou numa zona marítima do mapa. Dê zoom para ver as províncias e os mares.</p>';
+    const id = S.sel, zone = id[0]==='@', L = Game.LOC(id);
+    let h = '';
+    if (zone){ const Z = ZM[id];
+      h += `<div class="hd"><div class="flag" style="background:#1d4f7a">🌊</div><div><div class="t">${Z.n}</div><div class="s">Zona marítima · vizinhas: ${Z.a.length} zonas · ${Z.p.length} costa(s)</div></div></div>`;
+      const stx = Game.STR.find(x => x.zone===id);
+      if (stx){ const st = G.str && G.str[id==='x'?'':stx.id] || {}; const holder = st.holder ? Game.nm(st.holder) : '—';
+        h += `<div class="law ${st.blocked?'':'on'}"><div class="n">⚓ ${stx.n} ${st.blocked?'<span class="bad">🚧 BLOQUEADO</span>':'<span class="ok">aberto</span>'}</div><div class="d">${stx.d} Passa ~${Math.round(stx.oil*100)}% do petróleo e ~${Math.round(stx.goods*100)}% dos bens do mundo. Quem tem a maior frota aqui (${holder}) o controla; se estiver em guerra, o estreito é bloqueado: preços sobem no mundo todo e seus inimigos perdem crescimento.</div></div>`; }
+      if (Z.p.length) h += `<div class="small muted">Costas: ${Z.p.slice(0,8).map(p=>`<a href="#" data-a="sel" data-id="${p}">${PM[p].n}</a>`).join(', ')}${Z.p.length>8?'…':''}</div>`;
+    } else {
+      const o = G.actors[L.o], mine = a && L.o===a.id;
+      h += `<div class="hd">${flag(o)}<div><div class="t">${PM[id].n}</div><div class="s">${o.name}${L.c!==o.id?` · originalmente ${CM[L.c].name}`:''}${PM[id].f&1?' · ★ capital do país':''}${Game.isCoast(id)?' · 🌊 costeira':''}</div></div></div>
+      <div class="grid">
+        <div class="card"><div class="l">PIB da província</div><div class="v">${fmt(L.gdp*Game.pmult(id))}</div></div>
+        <div class="card"><div class="l">População</div><div class="v">${fmtPop(L.pop)}</div></div>
+        <div class="card"><div class="l">Terreno</div><div class="v" style="font-size:14px">${TERRAIN[L.ter||'plan'].ico} ${TERRAIN[L.ter||'plan'].n}</div><div class="small muted">${TERRAIN[L.ter||'plan'].desc}</div></div>
+        <div class="card"><div class="l">Jazida</div><div class="v" style="font-size:14px">${L.res==='agr'?'🌾':RESOURCES[L.res]?RESOURCES[L.res].ico:''} ${RES_NAMES[L.res]}</div>${L.rem!==undefined?`${bar(Math.max(0,L.rem), L.rem0||L.rem||1, L.rem<=0.01?'var(--bad)':'var(--ac)')}<div class="small muted">${L.rem<=0.01?'⛏️ Esgotada':'Reservas: '+Math.round(L.rem)+' / '+Math.round(L.rem0||L.rem)}</div>`:''}</div>
+        <div class="card"><div class="l">Construções</div><div class="v">${L.b.length+(L.cq?1:0)} <small>/ ${Game.slotsOf(id)}</small></div><div style="font-size:15px">${L.b.map(t=>`<span title="${BUILDINGS[t].n}">${BUILDINGS[t].ico}</span>`).join('')}${L.cq?'🚧':''}</div></div></div>`;
+      if (mine) h += `<div class="row"><button class="primary small" data-a="tab" data-t="construir">🏗️ Construir aqui</button><button class="primary small" data-a="tab" data-t="recrutar">🎖️ Recrutar aqui</button>${(L.res==='none'||L.res==='agr'||(L.rem!==undefined&&L.rem<=0.01))?`<button class="small" data-a="prosp" title="Custa 1,5 mês de receita; chance de achar petróleo ou minério">🔎 Prospectar</button>`:''}</div>`;
+      else if (a) h += `<div class="row"><button class="small" data-a="tab" data-t="alvo">🎯 Ver nação ${o.name}</button></div>`;
+    }
+    h += troopsSection(a, id);
+    if (a && Game.isHostile(a.id, id)){
+      h += `<h3>⚔️ Atacar ${Game.lname(id)}</h3>`;
+      if (!zone){ const src = MIL.combinedSources(a.id, id); const n = src.reduce((s,x)=>s+x.list.reduce((q,y)=>q+y.n,0),0);
+        h += `<div class="row"><button class="danger" data-a="combined" ${n?'':'disabled'}>⚔️ Ataque combinado (${n} unidades de ${src.length} origem/ns)</button></div><div class="small muted">Junta todas as tropas terrestres vizinhas e aeronaves no alcance numa só batalha.</div>`;
+        const bs = MIL.bombardSources(a.id, id); const nb = bs.reduce((s,x)=>s+x.list.reduce((q,y)=>q+y.n,0),0);
+        h += `<div class="row"><button data-a="bombard" ${nb?'':'disabled'}>💥 Bombardear (${nb} artilharia/navios)</button></div><div class="small muted">Artilharia vizinha e navios na costa atiram sem avançar; só a artilharia inimiga responde.</div>`; }
+      h += `<div class="row"><button data-a="scrM">🚀 Atacar com mísseis</button></div>`;
+    }
+    return h;
+  }
+  function troopsSection(a, id){
+    const L = Game.LOC(id); let h = `<h3>Tropas aqui</h3>`;
+    if (!L.g.length) return h + `<p class="muted small">Sem unidades.</p>`;
+    const myG = a ? L.g.filter(g => g.o===a.id) : [];
+    const others = L.g.filter(g => !a || g.o!==a.id);
+    if (myG.length){
+      const byT = {}; myG.forEach(g => { byT[g.t] = byT[g.t]||{n:0, mov:0, ord:0}; byT[g.t].n += g.n; if (g.mv!==G.turn) byT[g.t].mov += g.n; if (g.to) byT[g.t].ord += g.n; });
+      if (id[0]==='@'){ const cg = MIL.cargoAt(a.id, id); h += `<div class="small muted">Carga: ${cg.land}/${cg.capL} terrestres · ${cg.air}/${cg.capA} aeronaves.</div>`; }
+      UNIT_ORDER.filter(t=>byT[t]).forEach(t => { const u = UNITS[t], x = byT[t], st = MIL.us(a.id, t);
+        h += `<div class="law" data-tipu="${t}"><div class="row"><div class="grow"><div class="n">${u.ico} ${u.n}: ${x.n} <span class="muted small">(${x.mov} disponíveis${x.ord?', '+x.ord+' em marcha':''})</span></div>
+          <div class="d">Atq ${st.a.join('/')} · Def ${st.d.join('/')} · HP ${st.hp} · ${u.dom==='L'?'mov '+st.mv:u.dom==='A'?'alcance '+st.mv+'°':'saltos '+st.mv}${u.cap?' · carga '+(u.cap.L?u.cap.L+'🪖':u.cap.A+'✈️'):''}</div></div>
+          <input type="number" min="0" max="${x.mov}" value="${x.mov}" data-mv="${t}" style="width:62px" ${x.mov?'':'disabled'}></div></div>`; });
+      h += `<div class="row" style="flex-wrap:wrap"><button class="primary" data-a="move">🎯 Mover / atacar</button><button class="small danger" data-a="disband">Dispensar</button>${myG.some(g=>g.to)?'<button class="small" data-a="cancelOrd">✖ Cancelar ordens de marcha</button>':''}</div>
+        <div class="small muted">🪖 Terra: 1 passo/turno (tanques 2) por território amigo. ✈️ Ar: ataca e volta. 🚢 Mar: navegam pelas zonas marítimas; para embarcar, selecione <b>transportes + tropas</b> no porto e escolha uma zona; depois selecione as tropas na zona e clique numa costa para desembarcar ou invadir.</div>`;
+    }
+    if (others.length){
+      const byO = {}; others.forEach(g => (byO[g.o] = byO[g.o]||[]).push(g));
+      for (const o in byO){ const A = G.actors[o]; const hostile = a && A && Game.atWar(a.id, o);
+        h += `<div class="law"><div class="n">${A?A.name:'?'} ${hostile?'<span class="bad small">(inimigo)</span>':''}</div><div class="chips">${byO[o].map(g => (hostile && UNITS[g.t].stealth) ? '<span>❓ unidade oculta</span>' : `<span>${UNITS[g.t].ico} ${UNITS[g.t].n}: ${g.n}</span>`).join('')}</div></div>`; }
+    }
+    return h;
+  }
+  /* ----- Construir ----- */
+  function tabConstruir(a){
+    const id = S.sel;
+    if (!a || !id || id[0]==='@' || !G.prov[id] || G.prov[id].o!==a.id) return `<p class="muted">Selecione uma província <b>sua</b> no mapa para construir. Visão geral na <a href="#" data-a="scrB">tela de construções</a>.</p>`;
+    const P = G.prov[id];
+    let h = `<div class="hd">${flag(a)}<div><div class="t">🏗️ ${PM[id].n}</div><div class="s">${P.b.length+(P.cq?1:0)}/${Game.slotsOf(id)} terrenos · jazida: ${RES_NAMES[P.res]} · tesouro ${fmt(a.treasury)}</div></div></div>`;
+    if (P.cq) h += `<div class="law on"><div class="n">🚧 ${BUILDINGS[P.cq.t].ico} ${BUILDINGS[P.cq.t].n} em obras — ${P.cq.left} mês(es)</div></div>`;
+    if (P.b.length){ h += `<h3>Construído</h3>`; P.b.forEach(t => { const d = BUILDINGS[t]; const lv = Game.blv(id, t); const uerr = Game.canUpgrade(a.id, id, t);
+      h += `<div class="law" data-tipb="${t}"><div class="row"><div class="grow"><div class="n">${d.ico} ${d.n} <span class="gold small">${'▰'.repeat(lv)}${'▱'.repeat(3-lv)} nível ${lv}</span></div><div class="d">${d.d} · efeitos ×${LVL_MULT(lv)}${uerr&&lv<3?` <span class="muted">(${uerr})</span>`:''}</div></div>
+        <div style="display:flex;flex-direction:column;gap:3px"><button class="small ${uerr?'':'good'}" data-a="upg" data-t="${t}" ${uerr?'disabled':''}>⬆ ${fmt(Game.upgradeCost(a,id,t))}</button><button class="small danger" data-a="demol" data-t="${t}">Demolir</button></div></div></div>`; }); }
+    ['eco','ind','mil','gov'].forEach(cat => {
+      h += `<h3>${BCAT[cat]}</h3>`;
+      BUILD_ORDER.filter(t=>BUILDINGS[t].cat===cat).forEach(t => { const d = BUILDINGS[t]; const err = Game.canBuild(a.id,id,t); const cost = Game.buildCost(a,id,t);
+        const mat = BMAT[t] ? ' · '+Object.entries(BMAT[t]).map(([r,q])=>`${RESOURCES[r].ico}${q}`).join(' ') : '';
+        h += `<div class="law" data-tipb="${t}" style="${err?'opacity:.6':''}"><div class="row"><div class="grow"><div class="n">${d.ico} ${d.n} <span class="muted small">· ${d.time}m${mat}</span></div><div class="d">${d.d}${err?` <span class="bad">${err}</span>`:''}</div></div><button class="small ${err?'':'good'}" data-a="build" data-t="${t}" ${err?'disabled':''}>${fmt(cost)}</button></div></div>`; });
+    });
+    return h;
+  }
+  /* ----- Recrutar (tropas e mísseis) ----- */
+  function tabRecrutar(a){
+    const id = S.sel;
+    if (!a || !id || id[0]==='@' || !G.prov[id] || G.prov[id].o!==a.id) return `<p class="muted">Selecione uma província <b>sua</b> para recrutar. Tropas exigem quartel, fábrica de blindados, base aérea ou naval; mísseis exigem fábrica de mísseis.</p>`;
+    const P = G.prov[id];
+    let h = `<div class="hd">${flag(a)}<div><div class="t">🎖️ ${PM[id].n}</div><div class="s">${P.b.filter(t=>BUILDINGS[t].cat==='mil').map(t=>BUILDINGS[t].ico+' '+BUILDINGS[t].n).join(' · ')||'Sem prédios militares'}</div></div></div>
+      <div class="small muted">Preço por ponto: ${fmt(a.c.pp)} × doutrina ${Game.docCost(a,'inf').toFixed(2)} · mão de obra ${Math.round(a.c.pts)}/${Math.round(a.c.manCap)} · <a href="#" data-a="scrU">🔓 desbloqueios</a> · <a href="#" data-a="scrR">📦 recursos</a></div>
+      <label class="small"><input type="checkbox" data-a="auto" ${a.autoTrade?'checked':''}> Comprar automaticamente materiais que faltarem</label>`;
+    if (P.q.length) h += `<div class="law on"><div class="n">Fila: ${P.q.map(q=>`${q.n}× ${q.m?MISSILES[q.m].ico:UNITS[q.t].ico} (${q.left}m)`).join(' · ')}</div></div>`;
+    [['L','🪖 Terrestres'],['A','✈️ Aéreas'],['S','🚢 Navais']].forEach(([dom, title]) => {
+      h += `<h3>${title}</h3>`;
+      UNIT_ORDER.filter(t => UNITS[t].dom===dom).forEach(t => { const u = UNITS[t]; const err = Game.canTrain(a.id,id,t,1); const cost = Game.trainCost(a,t,1); const st = MIL.us(a.id,t);
+        const mat = u.mat ? Object.entries(u.mat).map(([r,q])=>`${RESOURCES[r].ico}${q}`).join(' ') : '';
+        h += `<div class="law" data-tipu="${t}" style="${err?'opacity:.6':''}"><div class="row"><div class="grow"><div class="n">${u.ico} ${u.n} ${u.rare?'<span class="gold small">★ rara</span>':''} <span class="muted small">· ${fmt(cost)} ${mat}</span></div>
+          <div class="d">Atq ${st.a.join('/')} · Def ${st.d.join('/')} · HP ${st.hp} — ${u.d_}${err?` <span class="bad">${err}</span>`:''}</div></div>
+          <input type="number" min="1" max="999" value="1" data-tr="${t}" style="width:54px" ${err&&!err.startsWith('Faltam')?'disabled':''}><button class="small ${err?'':'good'}" data-a="train" data-t="${t}" ${err&&!(err.startsWith('Faltam')&&a.autoTrade)?'disabled':''}>Treinar</button></div></div>`; });
+    });
+    h += `<h3>🚀 Mísseis</h3>`;
+    if (!P.b.includes('fabmissil')) h += `<p class="muted small">Construa uma <b>Fábrica de mísseis</b> nesta província para produzir mísseis.</p>`;
+    else MIS_ORDER.forEach(m => { const M = MISSILES[m]; const err = Game.canMakeMissile(a.id,id,m,1); const cost = Game.misCost(a,m,1);
+      h += `<div class="law" style="${err?'opacity:.6':''}"><div class="row"><div class="grow"><div class="n">${M.ico} ${M.n} <span class="muted small">· estoque ${a.mis[m]||0} · ${fmt(cost)} · ${Object.entries(M.mat).map(([r,q])=>RESOURCES[r].ico+q).join(' ')}</span></div><div class="d">Alcance ${M.rng}° · ${M.d}${err?` <span class="bad">${err}</span>`:''}</div></div>
+        <input type="number" min="1" max="50" value="1" data-mk="${m}" style="width:50px"><button class="small ${err?'':'good'}" data-a="mkmis" data-m="${m}" ${err&&!(err.startsWith('Faltam')&&a.autoTrade)?'disabled':''}>Produzir</button></div></div>`; });
+    return h;
+  }
+
+  /* ---------- eventos do painel ---------- */
+  $('#panel').addEventListener('click', e => {
+    const b = e.target.closest('[data-a]'); if (!b) return;
+    const a = me(); const d = b.dataset; const T = selActor();
+    if (b.tagName==='A') e.preventDefault();
+    switch (d.a){
+      case 'sel': { const p = toProv(d.id); if (p){ S.sel = p; S.tab = 'prov'; if (S.k<5) focusOn(p, 1.4); renderAll(); } return; }
+      case 'tab': S.tab = d.t; renderAll(); return;
+      case 'fpre': Game.fiscalPreset(a.id, d.n); toast('Pacote aplicado: '+FISC.presets[d.n].n, 3000); renderAll(); return;
+      case 'goalvo': S.tab = 'alvo'; renderAll(); return;
+      case 'scrB': showBuildScreen(); return;
+      case 'scrT': showTroopsScreen(); return;
+      case 'scrR': showResScreen(); tut('res'); return;
+      case 'scrM': showMisScreen(); return;
+      case 'scrU': showUnlockScreen(); return;
+      case 'auto': Game.setAuto(a.id, b.checked); return;
+      case 'act': toast(Game.doAction(a.id, d.n, d.r)); break;
+      case 'pick': S.pick = S.pick===+d.id ? null : +d.id; renderPanel(); return;
+      case 'nom': { const r = Game.appoint(a.id, d.r, S.pick); S.pick = null; toast(r.msg, 4200); break; }
+      case 'poolnew': toast(Game.refreshPool(a.id).msg, 3500); break;
+      case 'law': { const r = Game.setLaw(a.id, d.k, d.on==='1'); toast(r.msg); if (r.ok) tut('policy'); break; }
+      case 'gov': toast(Game.changeGov(a.id, $('#govSel').value, 'reforma').msg); break;
+      case 'pol': { const r = POL.setPolicy(a.id, d.c, d.o); toast(r.msg); if (r.ok) tut('policy'); break; }
+      case 'doc': { const r = POL.setDoctrine(a.id, d.k); toast(r.msg); if (r.ok) tut('policy'); break; }
+      case 'call': Game.answerCall(a.id, +d.i, d.j==='1'); break;
+      case 'peace': toast(Game.manualPeace(a.id, +d.w).msg); break;
+      case 'treaty': toast(Game.proposeTreaty(a.id, T.id, d.t).msg); break;
+      case 'aid': toast(Game.sendAid(a.id, T.id, 1).msg); break;
+      case 'sanction': Game.sanction(a.id, T.id); toast('Sanções impostas.'); break;
+      case 'unsanction': Game.liftSanction(a.id, T.id); toast('Sanções suspensas.'); break;
+      case 'breaktr': if (confirm('Romper tratado? Isso causa infâmia e fama de traidor.')){ Game.breakTreaty(a.id, T.id, d.t); toast('Tratado rompido.'); } break;
+      case 'war': { if (!confirm(`Declarar guerra a ${T.name}?`)) return; toast(Game.declareWar(a.id, T.id).msg); break; }
+      case 'spy': toast(Game.spyOp(a.id, T.id, d.o).msg); break;
+      case 'nuke': showMisScreen(); return;
+      case 'goal': toast(Game.setGoal(a.id, d.id).msg); break;
+      case 'offer': if (d.y==='1') Game.acceptOffer(+d.i); else Game.declineOffer(+d.i); break;
+      case 'newsf': S.newsF = d.f; break;
+      case 'chartm': S.chartM = d.m; break;
+      case 'save': showSlots(); return;
+      case 'menu': showMenu(); return;
+      case 'build': { const r = Game.buildBuilding(a.id, S.sel, d.t); toast(r.msg); if (r.ok) tut('build'); break; }
+      case 'demol': if (confirm('Demolir este prédio?')) Game.demolish(a.id, S.sel, d.t); break;
+      case 'train': { const inp = b.parentElement.querySelector('[data-tr]'); const r = Game.trainUnit(a.id, S.sel, d.t, +inp.value||1); toast(r.msg); if (r.ok) tut('train'); break; }
+      case 'mkmis': { const inp = b.parentElement.querySelector('[data-mk]'); toast(Game.makeMissile(a.id, S.sel, d.m, +inp.value||1).msg); break; }
+      case 'upg': toast(Game.upgradeBuilding(a.id, S.sel, d.t).msg); break;
+      case 'prosp': toast(Game.prospect(a.id, S.sel).msg, 4200); break;
+      case 'move': startMove(S.sel, readMv()); return;
+      case 'disband': { const l = readMv(); if (!l.length || !confirm('Dispensar as unidades selecionadas?')) return; l.forEach(x => Game.disband(a.id, S.sel, x.t, x.n)); toast('Unidades dispensadas.'); break; }
+      case 'cancelOrd': Game.LOC(S.sel).g.forEach(g => { if (g.o===a.id) delete g.to; }); toast('Ordens canceladas.'); break;
+      case 'combined': { const r = MIL.combinedAttack(a.id, S.sel); toast(r.msg, 5200); Game.recalcAll(); renderAll(); if (r.battle && r.battle.rep) showReport(r.battle.rep); return; }
+      case 'bombard': toast(MIL.bombard(a.id, S.sel).msg, 5000); break;
+    }
+    Game.recalcAll(); renderAll();
+  });
+  function readMv(){ return [...document.querySelectorAll('#panel [data-mv]')].map(i => ({t:i.dataset.mv, n:Math.max(0, Math.min(+i.max, Math.floor(+i.value||0)))})).filter(x=>x.n>0); }
+  $('#panel').addEventListener('input', e => {
+    const s = e.target.dataset.sl; if (!s) return;
+    const a = me(); const sc = +e.target.dataset.sc || 100, v = +e.target.value/sc;
+    Game.setBudget(a.id, s, v); e.target.nextElementSibling.textContent = sc===1000 ? tenths(s.startsWith('tx.') ? a.tx[s.slice(3)] : s.startsWith('sp.') ? a.sp[s.slice(3)] : s==='cb.rate' ? a.cb.rate : s==='cb.print' ? a.cb.print : v) : Math.round(v*100)+'%'; if (sc===1000) ecoUpdate(a); renderTop(); tut('budget');
+  });
+
+  /* ---------- telas ---------- */
+  function showBuildScreen(){
+    const a = me(); if (!a) return; Game.recalc(a);
+    modalKind = 'screen';
+    const bs = a.bs, cnt = bs.cnt, f = S.bfilter;
+    const provs = a.prov.slice().sort((x,y)=>G.prov[y].gdp-G.prov[x].gdp);
+    let h = `<h2>🏗️ Construções de ${a.name}</h2>
+    <div class="row" style="flex-wrap:wrap">${['all','eco','ind','mil','gov'].map(k=>`<button class="small ${f===k?'primary':''}" data-bf="${k}">${k==='all'?'Todas':BCAT[k]}</button>`).join('')}<span class="grow"></span><button class="small" data-close="1">✖ Fechar</button></div>
+    <div class="chips" style="margin:8px 0">${BUILD_ORDER.filter(t=>cnt[t]&&(f==='all'||BUILDINGS[t].cat===f)).map(t=>`<span title="${BUILDINGS[t].d}">${BUILDINGS[t].ico} ${BUILDINGS[t].n}: ${cnt[t]}${BUILDINGS[t].lim?'/'+BUILDINGS[t].lim:''}</span>`).join('')||'<span>Nenhuma construção</span>'}</div>
+    <div class="small muted">Efeitos nacionais: arrecadação +${(bs.inc*100).toFixed(1)}% · pesquisa +${(bs.tech*100).toFixed(0)}% · estabilidade +${bs.stab.toFixed(1)} · corrupção ${(bs.corr*100).toFixed(0)}% · crescimento +${(bs.grow*100).toFixed(2)}% · leis +${(bs.law*100).toFixed(0)}% · comércio +${(bs.trade*100).toFixed(0)}% · manutenção ${(bs.upk*100).toFixed(0)}%</div>
+    <h3>Construção em massa</h3>
+    <div class="row"><select id="massSel" class="grow">${BUILD_ORDER.filter(t=>f==='all'||BUILDINGS[t].cat===f).map(t=>`<option value="${t}">${BUILDINGS[t].emo} ${BUILDINGS[t].n}</option>`).join('')}</select><button class="primary small" data-mass="1">Construir onde for possível</button></div>
+    <h3>Províncias (${provs.length})</h3>
+    <div class="list" style="max-height:44vh;overflow:auto">${provs.map(pid => { const P = G.prov[pid];
+      const bl = P.b.filter(t=>f==='all'||BUILDINGS[t].cat===f).map(t=>`<span title="${BUILDINGS[t].n}">${BUILDINGS[t].ico}</span>`).join('');
+      return `<div><span class="grow"><b>${PM[pid].n}</b>${pid===a.capP?' <span class="gold">★</span>':''} <span class="muted small">${fmt(P.gdp*Game.pmult(pid))} · ${RES_NAMES[P.res]} · ${P.b.length+(P.cq?1:0)}/${Game.slotsOf(pid)}</span><br><span style="font-size:15px">${bl||'<span class="muted small">—</span>'}${P.cq?` 🚧${BUILDINGS[P.cq.t].ico}<span class="small muted">${P.cq.left}m</span>`:''}</span></span><button class="small" data-gp="${pid}" data-gt="construir">Construir aqui</button></div>`; }).join('')}</div>`;
+    modal(h, 'wide');
+  }
+  function showTroopsScreen(){
+    const a = me(); if (!a) return; Game.recalc(a);
+    modalKind = 'screen';
+    const ut = myUnitTotals(a), c = a.c;
+    const locs = Game.allLocs().filter(id => Game.LOC(id).g.some(g=>g.o===a.id));
+    const qs = a.prov.filter(pid => G.prov[pid].q.length);
+    let h = `<h2>🪖 Forças armadas de ${a.name}</h2>
+    <div class="row"><span class="small muted">Doutrina: <b>${DOCTRINES[a.doc].n}</b></span><span class="grow"></span><button class="small" data-sc="U">🔓 Desbloqueios</button><button class="small" data-sc="M">🚀 Mísseis</button><button class="small" data-close="1">✖ Fechar</button></div>
+    <div class="grid">
+      <div class="card"><div class="l">Unidades / pontos</div><div class="v">${ut.n.toLocaleString('pt-BR')} <small>${Math.round(c.pts)} pts (limite ${Math.round(c.manCap)})</small></div></div>
+      <div class="card"><div class="l">Poder · Manutenção</div><div class="v">${Math.round(Game.power(a)).toLocaleString('pt-BR')} <small>${fmt(c.upkeep)}/mês · ⛽${(c.fuel||0).toFixed(1)}/mês</small></div></div></div>
+    <div class="chips" style="margin:8px 0">${UNIT_ORDER.filter(t=>ut.t[t]).map(t=>`<span data-tipu="${t}">${UNITS[t].ico} ${UNITS[t].n}: <b>${ut.t[t]}</b>${(a.xp&&a.xp[t]>=30)?' <span class="gold" title="veteranos">'+'★'.repeat(Math.min(3,Math.floor(a.xp[t]/100)+1))+'</span>':''}</span>`).join('')}</div>
+    <h3>Onde estão (${locs.length} locais)</h3>
+    <div class="list" style="max-height:38vh;overflow:auto">${locs.sort((x,y)=>unitTotal(Game.LOC(y))-unitTotal(Game.LOC(x))).map(id => { const L = Game.LOC(id); const mov = L.g.some(g=>g.o===a.id&&g.mv!==G.turn);
+      const ord = L.g.filter(g=>g.o===a.id&&g.to); const where = id[0]==='@' ? '🌊 ' : (L.o!==a.id ? '('+Game.nm(L.o)+') ' : '');
+      return `<div><span class="grow"><b>${where}${Game.lname(id)}</b>${ord.length?` <span class="small" style="color:#4aa3ff">🧭 → ${Game.lname(ord[0].to)}</span>`:''}<br><span style="font-size:14px" class="chips">${unitChips(L, a.id)}</span></span>
+        <button class="small" data-gp="${id}" data-gt="prov">Ver</button><button class="small primary" data-gm="${id}" ${mov?'':'disabled'}>Mover tudo…</button></div>`; }).join('')||'<div class="muted">Sem tropas.</div>'}</div>
+    ${qs.length?`<h3>Em produção</h3><div class="list">${qs.map(pid=>`<div><span class="grow">${PM[pid].n}: ${G.prov[pid].q.map(q=>`${q.n}× ${q.m?MISSILES[q.m].ico:UNITS[q.t].ico} (${q.left}m)`).join(' · ')}</span></div>`).join('')}</div>`:''}`;
+    modal(h, 'wide');
+  }
+  function showResScreen(){ tut('res');
+    const a = me(); if (!a) return; Game.recalc(a);
+    modalKind = 'screen';
+    const fl = a.flow || {};
+    const others = Game.liveActors().filter(x => x.id!==a.id).sort((x,y)=>x.name.localeCompare(y.name,'pt'));
+    let h = `<h2>📦 Recursos e comércio — ${a.name}</h2>
+    <div class="row"><label class="small"><input type="checkbox" data-auto2="1" ${a.autoTrade?'checked':''}> Gestor automático (vende excedentes e compra o que falta)</label><span class="grow"></span><button class="small" data-close="1">✖ Fechar</button></div>
+    <div class="small muted">Tesouro: ${fmt(a.treasury)}. Preços em US$ por unidade. Escassez de alimentos e bens derruba estabilidade; de aço, eletrônicos e combustível freia a economia (e combustível enfraquece o exército).</div>
+    <div class="list" style="max-height:42vh;overflow:auto">${RES_ORDER.map(r => { const R = RESOURCES[r], f = fl[r]||{p:0,c:0}, st = a.res[r]||0, sh = a.short && a.short[r];
+      return `<div data-tipr="${r}"><span style="width:24px">${R.ico}</span><span class="grow"><b>${R.n}</b>${R.raw?'':' <span class="muted small">(industrial)</span>'} ${sh?`<span class="bad small">⚠ falta ${Math.round(sh*100)}%</span>`:''}<br><span class="small muted">estoque ${st.toFixed(1)} · +${f.p.toFixed(1)} / −${f.c.toFixed(1)} por mês · mercado: vende ${fmt(ECO.priceSell(a,r))} · compra ${fmt(ECO.priceBuy(a,r))}</span></span>
+        <input type="number" min="1" value="10" data-q="${r}" style="width:58px"><button class="small" data-sell="${r}">Vender</button><button class="small good" data-buy="${r}">Comprar</button></div>`; }).join('')}</div>
+    <h3>Acordos de fornecimento (${G.deals.filter(d=>d.s===a.id||d.b===a.id).length})</h3>
+    <div class="list">${G.deals.filter(d=>d.s===a.id||d.b===a.id).map(d => `<div><span class="grow">${d.s===a.id?'Você vende a':'Você compra de'} <b>${Game.nm(d.s===a.id?d.b:d.s)}</b>: ${d.q} ${RESOURCES[d.r].ico}${RESOURCES[d.r].n}/mês a ${fmt(d.p)} (${d.left}m restantes)</span><button class="small danger" data-cdeal="${d.id}">Cancelar</button></div>`).join('') || '<div class="muted small">Nenhum acordo ativo.</div>'}</div>
+    <h3>Propor novo acordo</h3>
+    <div class="row" style="flex-wrap:wrap"><select id="dDir"><option value="sell">Vender para</option><option value="buy">Comprar de</option></select>
+      <select id="dTo" style="max-width:180px">${others.map(x=>`<option value="${x.id}">${x.name}</option>`).join('')}</select>
+      <select id="dRes">${RES_ORDER.map(r=>`<option value="${r}">${RESOURCES[r].emo} ${RESOURCES[r].n}</option>`).join('')}</select></div>
+    <div class="row" style="flex-wrap:wrap">Qtd/mês <input type="number" id="dQ" value="5" min="1" style="width:60px"> Preço/un <input type="number" id="dP" step="0.01" value="${ECO.priceSell(a,'alimentos').toFixed(2)}" style="width:80px"> Meses <input type="number" id="dM" value="12" min="1" style="width:50px"><button class="primary small" data-deal="1">Propor</button></div>
+    <div class="small muted">A IA aceita se precisar do recurso (ou tiver excedente) e o preço estiver perto do mercado. Acordos comerciais e boa opinião ajudam.</div>
+    <h3>🚫 Embargos</h3>
+    <div class="list">${G.emb.filter(x=>x.by===a.id||x.to===a.id).map(x => `<div><span class="grow">${x.by===a.id?'Você embarga':'<b>'+Game.nm(x.by)+'</b> embarga você em'} ${RESOURCES[x.r].ico} ${RESOURCES[x.r].n} ${x.by===a.id?'contra <b>'+Game.nm(x.to)+'</b>':''}</span>${x.by===a.id?`<button class="small" data-unemb="${x.to}|${x.r}">Suspender</button>`:''}</div>`).join('') || '<div class="muted small">Nenhum embargo envolvendo você.</div>'}</div>
+    <div class="row" style="flex-wrap:wrap"><select id="eTo" style="max-width:170px">${others.map(x=>`<option value="${x.id}">${x.name}</option>`).join('')}</select><select id="eRes">${RES_ORDER.map(r=>`<option value="${r}">${RESOURCES[r].emo} ${RESOURCES[r].n}</option>`).join('')}</select><button class="small danger" data-emb="1">Decretar embargo</button></div>
+    <div class="small muted">O alvo paga 30% mais caro por esse recurso (por embargador), perde acordos com você e a opinião dele piora.</div>
+    <h3>🛢️ Cartéis</h3>
+    <div class="list">${G.cartels.map(c => { const mine = c.m.includes(a.id); const share = ECO.cartelShare(c); return `<div><span class="grow"><b>${c.n}</b> ${RESOURCES[c.r].ico} <span class="small muted">${c.m.length} membro(s) · controla ${Math.round(share*100)}% da produção mundial · preço +${Math.round(Math.min(.9,share*1.6)*100)}%</span><br><span class="small muted">${c.m.slice(0,10).map(Game.nm).join(', ')}${c.m.length>10?'…':''}</span></span>${mine?`<button class="small" data-cleave="${c.id}">Sair</button>`:`<button class="small good" data-cjoin="${c.id}">Entrar</button>`}</div>`; }).join('') || '<div class="muted small">Nenhum cartel.</div>'}</div>
+    <div class="row" style="flex-wrap:wrap"><select id="cRes">${RES_ORDER.filter(r=>RESOURCES[r].raw).map(r=>`<option value="${r}">${RESOURCES[r].emo} ${RESOURCES[r].n}</option>`).join('')}</select><button class="small" data-cnew="1">Fundar cartel</button><select id="cInv" style="max-width:170px">${others.map(x=>`<option value="${x.id}">${x.name}</option>`).join('')}</select><button class="small" data-cinvite="1">Convidar produtor</button></div>
+    <div class="small muted">Quanto maior a fatia da produção mundial, mais o cartel encarece o recurso para todos — e mais os membros lucram. Só produtores entram.</div>
+    <h3>Mercado mundial</h3><div class="chips">${RES_ORDER.map(r=>{ const M = G.mkt[r]; const t = M.p/M.base; return `<span title="${RESOURCES[r].n}">${RESOURCES[r].ico} ${fmt(M.p)} <b style="color:${t>1.15?'#e5584f':t<.85?'#4fc27a':'#aaa'}">${t>1.15?'▲':t<.85?'▼':'•'}</b></span>`; }).join('')}</div>`;
+    modal(h, 'wide');
+    const sel = $('#dRes'); if (sel) sel.onchange = () => { const r = sel.value; $('#dP').value = ($('#dDir').value==='sell' ? ECO.priceSell(a,r) : ECO.priceBuy(a,r)).toFixed(3); };
+  }
+  function showMisScreen(){
+    const a = me(); if (!a) return;
+    modalKind = 'screen';
+    const las = MIL.launchers(a.id);
+    let h = `<h2>🚀 Mísseis — ${a.name}</h2><div class="row"><span class="small muted">Produza em províncias com Fábrica de mísseis (aba Recrutar). Lançadores: silos, baterias costeiras, lançadores móveis, destróieres, cruzadores, submarinos e bombardeiros.</span><span class="grow"></span><button class="small" data-close="1">✖ Fechar</button></div>
+    <h3>Estoque</h3><div class="chips">${MIS_ORDER.map(m=>`<span title="${MISSILES[m].d}">${MISSILES[m].ico} ${MISSILES[m].n}: <b>${a.mis[m]||0}</b> <span class="muted">(${MISSILES[m].rng}°)</span></span>`).join('')}</div>
+    <h3>Lançadores (${las.length})</h3><div class="list" style="max-height:46vh;overflow:auto">${las.map(la => {
+      const lbl = la.t==='silo' ? '🚀 Silo de mísseis' : la.t==='bateria' ? '🏰 Bateria costeira' : `${UNITS[la.t].ico} ${UNITS[la.t].n} ×${la.n}`;
+      const ms = MIS_ORDER.filter(m => MISSILES[m].lau.includes(la.t));
+      return `<div><span class="grow"><b>${lbl}</b> em ${Game.lname(la.loc)} <span class="small muted">· ${la.left} disparo(s) neste turno</span></span>${ms.map(m=>`<button class="small ${a.mis[m]&&la.left?'danger':''}" data-launch="${la.k}" data-m="${m}" ${a.mis[m]&&la.left?'':'disabled'} title="${MISSILES[m].n} (alcance ${MISSILES[m].rng}°)">${MISSILES[m].ico}${a.mis[m]||0}</button>`).join('')}</div>`; }).join('') || '<div class="muted">Nenhum lançador. Construa um silo, uma bateria costeira ou recrute lançadores móveis.</div>'}</div>
+    <div class="small muted">Defesas antiaéreas, radares, antiaéreas e navios de escolta podem interceptar mísseis (exceto hipersônicos).</div>`;
+    modal(h, 'wide');
+  }
+  function showUnlockScreen(){
+    const a = me(); if (!a) return;
+    modalKind = 'screen';
+    let h = `<h2>🔓 Unidades e mísseis raros</h2><div class="row"><span class="small muted">Como no atWar, unidades raras também podem aparecer ao capturar províncias (7% de chance).</span><span class="grow"></span><button class="small" data-close="1">✖ Fechar</button></div><div class="list">`;
+    UNIT_ORDER.filter(t => UNITS[t].rare).forEach(t => { const U = UNITS[t]; const have = a.unl[t]; const only = U.only && !U.only.includes(a.cap);
+      h += `<div><span style="font-size:20px">${U.ico}</span><span class="grow"><b>${U.n}</b> <span class="small muted">tec ${U.tech}${U.only?' · '+U.only.map(c=>CM[c]?CM[c].name:c).join('/'):''}</span><br><span class="small muted">${U.d_}</span></span>${have?'<span class="ok">✔ liberada</span>':only?'<span class="muted small">só por captura</span>':`<button class="small" data-unl="${t}" ${a.tech<U.tech?'disabled':''}>${fmt(Game.unlockCost(a,t))}</button>`}</div>`; });
+    MIS_ORDER.filter(m => MISSILES[m].rare).forEach(m => { const M = MISSILES[m]; const have = a.unl['m_'+m];
+      h += `<div><span style="font-size:20px">${M.ico}</span><span class="grow"><b>${M.n}</b> <span class="small muted">tec ${M.tech}</span><br><span class="small muted">${M.d}</span></span>${have?'<span class="ok">✔ liberado</span>':`<button class="small" data-unlm="${m}" ${a.tech<M.tech?'disabled':''}>${fmt(a.inc*6)}</button>`}</div>`; });
+    modal(h + '</div>', 'wide');
+  }
+  function showReport(rep){
+    modalKind = 'screen';
+    const types = new Set(Object.keys(rep.att0).concat(Object.keys(rep.def0)));
+    const row = (side0, side1) => [...types].filter(t => side0[t]).map(t => `<div>${UNITS[t].ico} ${UNITS[t].n}: ${side0[t]} → <b>${Math.max(0,side1[t]||0)}</b></div>`).join('') || '<div class="muted">—</div>';
+    const res = rep.captured ? '<span class="ok">✔ Província conquistada!</span>' : rep.win ? '<span class="ok">✔ Vitória</span>' : '<span class="bad">✘ Os atacantes recuaram</span>';
+    modal(`${hero('battle')}<h2>⚔️ Relatório de batalha — ${Game.lname(rep.loc)}</h2><p>${res} · ${rep.rounds.length} rodada(s)${rep.bonus.firstA?' · ataque furtivo':''}${rep.bonus.firstD?' · emboscada furtiva':''} · defesa ×${rep.bonus.dbonus.toFixed(2)}${rep.bonus.amph<1?' · penalidade de desembarque':''}${rep.bonus.ter?' · terreno: '+TERRAIN[rep.bonus.ter].ico+' '+TERRAIN[rep.bonus.ter].n:''}${rep.bonus.cerco?' · defensores cercados (−15%)':''}${rep.bonus.sup&&rep.bonus.sup<1?' · linhas de suprimento esticadas (−8%)':''}</p>
+      <div class="grid"><div class="card"><div class="l">Atacante: ${Game.nm(rep.a)}</div>${row(rep.att0, rep.att1)}</div><div class="card"><div class="l">Defensor: ${rep.d?Game.nm(rep.d):'—'}</div>${row(rep.def0, rep.def1)}</div></div>
+      <button class="choice" data-close="1">OK</button>`);
+  }
+
+  /* ---------- modais ---------- */
+  const ov = $('#overlay');
+  function modal(html, cls){ ov.innerHTML = `<div class="modal ${cls||''}">${html}</div>`; ov.classList.add('show'); }
+  function closeModal(){ ov.classList.remove('show'); ov.innerHTML = ''; }
+  let modalKind = null;
+  function checkModals(){
+    if (G.over){ if (modalKind!=='over' && modalKind!=='over-seen') showOver(); return; }
+    if (['menu','setup','switch','over','screen'].includes(modalKind)) return;
+    const a = me(); if (!a){ if (modalKind){ closeModal(); modalKind=null; } return; }
+    const q = G.events[a.id] && G.events[a.id][0];
+    if (q){
+      const info = Game.eventInfo(a.id, q);
+      if (!info){ G.events[a.id].shift(); return checkModals(); }
+      modalKind = 'event'; SFX.play('alert');
+      modal(`${hero(q.type==='terms'?'terms':q.id)}<h2>${info.title}</h2><p>${info.text}</p>${info.choices.map((c,i)=>`<button class="choice" data-ev="${i}">${c.t}<small>${c.d}</small></button>`).join('')}`);
+      return;
+    }
+    if (modalKind==='event'){ closeModal(); modalKind=null; }
+  }
+  ov.addEventListener('click', e => {
+    const t = e.target;
+    const b = t.closest('[data-ev]'); if (b && modalKind==='event'){ const a = me(); const r = Game.resolveEvent(a.id, 0, +b.dataset.ev); closeModal(); modalKind=null; Game.recalcAll(); toast(r); renderAll(); return; }
+    if (t.closest('[data-close]')){ closeModal(); modalKind=null; renderAll(); return; }
+    const bf = t.closest('[data-bf]'); if (bf){ S.bfilter = bf.dataset.bf; showBuildScreen(); return; }
+    const gp = t.closest('[data-gp]'); if (gp){ S.sel = gp.dataset.gp; S.tab = gp.dataset.gt || 'prov'; closeModal(); modalKind=null; focusOn(S.sel, 1.6); renderAll(); return; }
+    const sc = t.closest('[data-sc]'); if (sc){ ({U:showUnlockScreen, M:showMisScreen, R:showResScreen})[sc.dataset.sc](); return; }
+    const a0 = G ? me() : null;
+    if (t.closest('[data-auto2]')){ Game.setAuto(a0.id, t.checked); return; }
+    const sl = t.closest('[data-sell]'), by = t.closest('[data-buy]');
+    if (sl || by){ const r = (sl||by).dataset[sl?'sell':'buy']; const q = +ov.querySelector('[data-q="'+r+'"]').value||1; const res = sl ? ECO.sell(a0, r, q) : ECO.buy(a0, r, q); toast(res.msg); renderTop(); showResScreen(); return; }
+    if (t.closest('[data-deal]')){ const r = ECO.proposeDeal(a0.id, $('#dTo').value, $('#dRes').value, +$('#dQ').value, +$('#dP').value, $('#dDir').value, +$('#dM').value); toast(r.msg, 5000); showResScreen(); return; }
+    const cd = t.closest('[data-cdeal]'); if (cd){ ECO.cancelDeal(a0.id, +cd.dataset.cdeal); toast('Acordo cancelado (opinião do parceiro cai).'); showResScreen(); return; }
+    if (t.closest('[data-emb]')){ toast(ECO.embargo(a0.id, $('#eTo').value, $('#eRes').value).msg, 4500); showResScreen(); return; }
+    const ue = t.closest('[data-unemb]'); if (ue){ const [to, r] = ue.dataset.unemb.split('|'); ECO.liftEmbargo(a0.id, to, r); toast('Embargo suspenso.'); showResScreen(); return; }
+    if (t.closest('[data-cnew]')){ toast(ECO.createCartel(a0.id, $('#cRes').value).msg, 4500); showResScreen(); return; }
+    const cj = t.closest('[data-cjoin]'); if (cj){ toast(ECO.joinCartel(a0.id, +cj.dataset.cjoin).msg, 4500); showResScreen(); return; }
+    const cl = t.closest('[data-cleave]'); if (cl){ ECO.leaveCartel(a0.id, +cl.dataset.cleave); toast('Você saiu do cartel.'); showResScreen(); return; }
+    if (t.closest('[data-cinvite]')){ const cr = G.cartels.find(x => x.r===$('#cRes').value && x.m.includes(a0.id)); toast(cr ? ECO.joinCartel($('#cInv').value, cr.id).msg : 'Você precisa ser membro de um cartel deste recurso.', 4500); showResScreen(); return; }
+    const ss = t.closest('[data-slot-save]'); if (ss){ Store.save(+ss.dataset.slotSave).then(ok => { if (ok) toast('Salvo no slot '+ss.dataset.slotSave+'.'); showSlots(); }); return; }
+    const sl2 = t.closest('[data-slot-load]'); if (sl2){ Store.load(+sl2.dataset.slotLoad).then(ok => { if (ok){ afterLoad(); toast('Jogo carregado.'); } else toast('Falha ao carregar este slot.'); }); return; }
+    const sd = t.closest('[data-slot-del]'); if (sd){ Store.del(+sd.dataset.slotDel); showSlots(); return; }
+    if (t.closest('[data-export]')){ exportFile(); return; }
+    if (t.closest('[data-import]')){ importFile(); return; }
+    const lc = t.closest('[data-launch]'); if (lc){ startMissile(lc.dataset.m, lc.dataset.launch); return; }
+    const ul = t.closest('[data-unl]'); if (ul){ toast(Game.unlockUnit(a0.id, ul.dataset.unl).msg); renderTop(); showUnlockScreen(); return; }
+    const um = t.closest('[data-unlm]'); if (um){ toast(Game.unlockMissile(a0.id, um.dataset.unlm).msg); renderTop(); showUnlockScreen(); return; }
+    const gm = t.closest('[data-gm]'); if (gm){ const a = me(); const pid = gm.dataset.gm; const list = []; Game.LOC(pid).g.forEach(g => { if (g.o===a.id && g.mv!==G.turn){ const x = list.find(y=>y.t===g.t); if (x) x.n += g.n; else list.push({t:g.t, n:g.n}); } }); startMove(pid, list); return; }
+    if (t.closest('[data-mass]')){ const a = me(); const r = Game.massBuild(a.id, $('#massSel').value); Game.recalcAll(); if (r.pending) { renderTop(); return; } toast(`${r.n} obra(s) iniciada(s) por ${fmt(r.spent)}.${r.last?' '+r.last:''}`); renderTop(); showBuildScreen(); return; }
+    const m = t.closest('[data-mn]'); if (m) menuAct(m.dataset.mn, m);
+    if (t.closest('#swGo')){ closeModal(); modalKind=null; const pa = me(); if (pa){ S.sel = pa.capP; focusOn(pa.capP, 2.2); } renderAll(); }
+    if (t.closest('#ngGo')) startFromSetup();
+  });
+  ov.addEventListener('mousedown', e => { if (e.target===ov && modalKind==='screen'){ closeModal(); modalKind=null; renderAll(); } });
+  $('#bBuild').onclick = showBuildScreen; $('#bTroops').onclick = showTroopsScreen; $('#bRes').onclick = showResScreen; $('#bMis').onclick = showMisScreen;
+
+
+  /* ---------- salvar/carregar em vários slots (gzip) + exportar/importar arquivo ---------- */
+  const Store = (function(){
+    const b64 = u8 => { let s = ''; for (let i=0;i<u8.length;i+=0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i+0x8000)); return btoa(s); };
+    const unb64 = t => { const s = atob(t); const u = new Uint8Array(s.length); for (let i=0;i<s.length;i++) u[i] = s.charCodeAt(i); return u; };
+    async function pack(str){ try { if (window.CompressionStream){ const buf = await new Response(new Blob([str]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer(); return 'gz:' + b64(new Uint8Array(buf)); } } catch(e){} return 'raw:' + str; }
+    async function unpack(p){ if (p.startsWith('gz:')){ return await new Response(new Blob([unb64(p.slice(3))]).stream().pipeThrough(new DecompressionStream('gzip'))).text(); } return p.slice(4); }
+    const meta = n => { try { return JSON.parse(localStorage.getItem('geo7_meta_'+n)); } catch(e){ return null; } };
+    async function save(n){
+      if (!G) return false;
+      try { const str = Game.serialize(); const p = await pack(str); localStorage.setItem('geo7_slot_'+n, p);
+        const a = Game.findPlayerActor(0) || Game.curActor(); localStorage.setItem('geo7_meta_'+n, JSON.stringify({n, year:G.year, month:G.month, who:a?a.name:'Observador', region:G.region||'mundo', at:Date.now(), kb:Math.round(p.length/1024)})); return true; }
+      catch(e){ if (n!==0) toast('Não foi possível salvar (armazenamento cheio?). Exporte para arquivo.', 5000); return false; }
+    }
+    async function load(n){ const p = localStorage.getItem('geo7_slot_'+n); if (!p) return false; try { return Game.deserialize(await unpack(p)); } catch(e){ return false; } }
+    const has = n => !!localStorage.getItem('geo7_slot_'+n);
+    const del = n => { localStorage.removeItem('geo7_slot_'+n); localStorage.removeItem('geo7_meta_'+n); };
+    return {save, load, has, del, meta};
+  })();
+  function afterLoad(){ G = Game.G; closeModal(); modalKind = null; S.sel = null; endMove(); renderModes(); fit(); fitRegion(); const a = Game.curActor(); if (a && G.region==='mundo') focusOn(a.capP, 3.2); else if (a) focusOn(a.capP, 2.4); renderAll(); }
+  function exportFile(){
+    const a = Game.findPlayerActor(0) || Game.curActor(); const name = 'soberania-' + (a ? a.id : 'obs') + '-' + G.year + '-' + String(G.month+1).padStart(2,'0') + '.json';
+    const url = URL.createObjectURL(new Blob([Game.serialize()], {type:'application/json'})); const el = document.createElement('a'); el.href = url; el.download = name; document.body.appendChild(el); el.click(); el.remove(); setTimeout(() => URL.revokeObjectURL(url), 2000);
+    toast('Arquivo exportado: ' + name, 4500);
+  }
+  function importFile(){
+    const inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.json,application/json';
+    inp.onchange = () => { const f = inp.files[0]; if (!f) return; const rd = new FileReader(); rd.onload = () => { if (Game.deserialize(rd.result)){ afterLoad(); toast('Jogo importado.'); } else toast('Arquivo inválido.'); }; rd.readAsText(f); };
+    inp.click();
+  }
+  function showSlots(){
+    modalKind = 'menu';
+    const rows = [0,1,2,3,4,5].map(n => { const m = Store.meta(n); const label = n===0 ? '🔄 Autosave' : '💾 Slot '+n;
+      return `<div class="law"><div class="row"><div class="grow"><div class="n">${label}</div><div class="d">${m ? `${m.who} · ${MESES[m.month]}/${m.year} · ${REGIONS[m.region]?REGIONS[m.region].n:'Mundo'} · ${new Date(m.at).toLocaleString('pt-BR')} · ${m.kb} KB` : 'vazio'}</div></div>
+        ${n>0 && G ? `<button class="small good" data-slot-save="${n}">Salvar aqui</button>` : ''}${m ? `<button class="small primary" data-slot-load="${n}">Carregar</button>` : ''}${m && n>0 ? `<button class="small danger" data-slot-del="${n}">✖</button>` : ''}</div></div>`; }).join('');
+    modal(`<h2>💾 Salvar e carregar</h2><div class="small muted">O autosave é gravado a cada mês. Os slots 1–5 são seus. Os saves ficam compactados no navegador.</div>${rows}
+      <div class="row" style="margin-top:8px;flex-wrap:wrap">${G?'<button data-export="1">⬇ Exportar para arquivo</button>':''}<button data-import="1">⬆ Importar de arquivo</button><span class="grow"></span><button data-mn="back">⬅ Voltar</button></div>`);
+  }
+
+  /* ---------- menu e setup ---------- */
+  function showMenu(){
+    modalKind = 'menu';
+    modal(`<h1 class="title">🌍 Soberania Mundial <small style="font-size:14px;color:var(--mut)">v2</small></h1><div class="sub">Geopolítica, províncias, construções, tropas estilo atWar, política e traições — ${IDS.length} nações, ${PROVS.length} províncias.</div>
+      ${G?`<button class="choice" data-mn="resume">▶ Continuar partida atual</button>`:''}
+      <button class="choice" data-mn="new">🆕 Novo jogo<small>Escolha 1–4 jogadores (revezando no mesmo computador) e seus países e finais históricos.</small></button>
+      <button class="choice" data-mn="online">🌐 Jogar online<small>Crie uma sala e convide amigos pelo código (até 4 jogadores, turnos simultâneos), ou entre numa sala.</small></button>
+      <button class="choice" data-mn="slots">💾 Salvar / carregar / exportar<small>5 slots + autosave, exportação e importação de arquivo.</small></button>
+      <button class="choice" data-mn="help">📖 Como jogar</button>`);
+  }
+  function helpHtml(){
+    return `<h2>📖 Como jogar</h2><div class="small" style="line-height:1.55">
+    <p>Cada turno = 1 mês. Ajuste orçamento, leis, construções e tropas e clique em <b>Fim do turno</b>.</p>
+    <p><b>📍 Províncias:</b> cada país é dividido em províncias (dê zoom). Cada província tem 3 terrenos (6 na capital) para <b>construir</b>: 10 construções de economia, 8 militares e 7 de governo.</p>
+    <p><b>🌊 v3:</b> navios andam pelas <b>zonas marítimas</b> (clique no mar). Embarque tropas com transportes, leve-as pelo mar e desembarque. Ao mirar um ataque, veja a chance de vitória. Use ataque combinado, bombardeio e a central de 🚀 mísseis. 📦 Recursos: minas, poços, fazendas e fábricas produzem materiais exigidos por tropas e prédios; venda no mercado mundial ou faça acordos.</p>
+    <p><b>🗺️ Mapas:</b> no novo jogo escolha o <b>mapa</b>: mundo inteiro ou uma região (Europa, Ásia, África, Américas, Oceania, Oriente Médio…). Países fora da região ficam apagados e fora do jogo; os finais históricos se ajustam à região.</p>
+    <p><b>🔧 v3.2:</b> prédios sobem até o <b>nível 3</b> (aba Construir); jazidas de petróleo e minério <b>se esgotam</b> — prospecte novas; <b>terras raras</b> (China domina) alimentam chips; <b>embargos</b> e <b>cartéis</b> (OPEP) mexem nos preços; ícones SVG, bandeiras reais, sons e ilustrações nos eventos (🔊 liga/desliga no topo).</p>
+    <p><b>✨ v3.1:</b> terrenos (montanha, floresta, deserto, cidade, ártico) mudam a força de cada tropa; estreitos estratégicos podem ser bloqueados por frotas; energia, ligas, chips e luxo entram na economia; símbolos militares no mapa (retângulo = seu/neutro, losango = inimigo); passe o mouse em unidades, prédios e números para ver os detalhes.</p>
+    <p><b>🪖 Tropas (estilo atWar):</b> 12 tipos — infantaria, artilharia, tanque, antiaérea, caça, bombardeiro, destróier, submarino, cruzador, encouraçado, porta-aviões e transporte. Recrute em províncias com a construção certa, selecione unidades numa província e use <b>Mover/atacar</b>: clique no destino (verde = mover, vermelho = atacar). Terra: 1 província por turno. Ar: alcance em graus e retorna. Mar: entre províncias costeiras; invasões anfíbias usam transportes.</p>
+    <p><b>⚔️ Guerra:</b> declare guerra (a um vizinho por terra ou mar), leve tropas à fronteira e tome as províncias; tomar a capital pesa muito. Quando o placar chega a ±100 a guerra se decide.</p>
+    <p><b>🏆 Finais:</b> cada jogador (e alguns bots) escolhe um final histórico (Império Romano, Terceiro Reich…) ou geral. Vence quem concluir primeiro. Um país conta como seu quando você controla metade das províncias dele.</p>
+    <p><b>💔 Traição, ⚖️ Política, 🕵️ Espionagem, ☢️ Nuclear</b> (exige silo): como na v1.</p>
+    <p>Arraste o mapa, roda do mouse dá zoom, clique para selecionar. Esc cancela movimentos.</p></div>
+    <p class="muted">Créditos: ícones de <a href="https://game-icons.net" target="_blank" rel="noopener">game-icons.net</a> (CC BY 3.0 — Lorc, Delapouite, Skoll, Cathelineau, Sbed, Willdabeast, Quoting e outros) · bandeiras de <a href="https://github.com/lipis/flag-icons" target="_blank" rel="noopener">flag-icons</a> (MIT) · fonte Rajdhani (SIL OFL) · dados de mapa Natural Earth (domínio público).</p>
+    <button class="choice" data-mn="back">⬅ Voltar</button>`;
+  }
+  let menuAct = function(k){
+    if (k==='resume'){ closeModal(); modalKind=null; renderAll(); }
+    else if (k==='new') showSetup();
+    else if (k==='online'){ closeModal(); modalKind=null; NETUI.open(); }
+    else if (k==='slots') showSlots();
+    else if (k==='load'){ if (Game.load()){ G = Game.G; closeModal(); modalKind=null; S.sel=null; endMove(); renderModes(); fit(); fitRegion(); renderAll(); toast('Jogo carregado.'); } }
+    else if (k==='save'){ Game.save(); toast('Jogo salvo.'); }
+    else if (k==='help'){ modalKind='menu'; modal(helpHtml()); }
+    else if (k==='back') showMenu();
+    else if (k==='close'){ closeModal(); modalKind='over-seen'; }
+  };
+  const sortedCountries = WORLD.slice().sort((a,b)=>a.name.localeCompare(b.name,'pt'));
+  let setupPlayers = [{cid:'BRA', goal:null}];
+  let setupRegion = 'mundo';
+  const regionCountries = rid => { const rs = Game.regionIds(rid); return sortedCountries.filter(c => rs.has(c.id)); };
+  const topIn = (rid, n, skip) => { const rs = Game.regionIds(rid); return WORLD.filter(c => rs.has(c.id) && !(skip||[]).includes(c.id)).sort((a,b)=>b.gdp-a.gdp).slice(0, n||1).map(c => c.id); };
+  function govFor(cid){ for (const g in GOV_BY) if (GOV_BY[g].split(' ').includes(cid)) return g; return cid==='AFG'?'teocracia':'republica'; }
+  function showSetup(){
+    modalKind = 'setup';
+    let h = `<div class="setup"><h2>🆕 Novo jogo</h2>
+      <div class="row"><label>🗺️ Mapa:</label><select id="regSel" class="grow">${Object.keys(REGIONS).map(k=>`<option value="${k}" ${k===setupRegion?'selected':''}>${REGIONS[k].n} (${Game.regionIds(k).size})</option>`).join('')}</select></div>
+      <div class="info">${REGIONS[setupRegion].d} Países fora do mapa ficam apagados e não participam.</div>
+      <div class="row"><label>Jogadores humanos (revezam no mesmo PC):</label><select id="nPl">${[1,2,3,4].map(n=>`<option ${n===setupPlayers.length?'selected':''}>${n}</option>`).join('')}</select></div>`;
+    setupPlayers.forEach((p,i) => {
+      if (!Game.regionIds(setupRegion).has(p.cid)) p.cid = topIn(setupRegion, 1, setupPlayers.map(q=>q.cid))[0] || topIn(setupRegion,1)[0];
+      const gl = Game.endingsFor(p.cid, setupRegion);
+      if (!p.goal || !gl.find(e=>e.id===p.goal)) p.goal = gl[0].id;
+      const c = CM[p.cid]; const gdp = c.gdp>0?c.gdp/1000:c.pop/1e6*1.4;
+      h += `<div class="pl"><b>Jogador ${i+1}</b>
+        <select data-pc="${i}">${regionCountries(setupRegion).map(x=>`<option value="${x.id}" ${x.id===p.cid?'selected':''}>${x.name}</option>`).join('')}</select>
+        <div class="info">${c.name}: PIB US$ ${fmt(gdp)} · pop. ${fmtPop(c.pop)} · ${BYC[p.cid].length} província(s) · ${CONTINENTS_PT[c.cont]||c.cont}${NUKES[p.cid]?' · ☢️ potência nuclear':''} · ${GOVS[govFor(p.cid)].nome}</div>
+        <select data-pg="${i}">${gl.map(e=>`<option value="${e.id}" ${e.id===p.goal?'selected':''}>🏆 ${e.nome}</option>`).join('')}</select>
+        <div class="info">${gl.find(e=>e.id===p.goal).desc}</div></div>`;
+    });
+    h += `<div class="row"><label>Bots com objetivo de final:</label><select id="nBot">${[0,3,5,7,10,15].map(n=>`<option ${n===7?'selected':''}>${n}</option>`).join('')}</select></div>
+      <div class="info">Os bots escolhidos (entre as 30 maiores economias) perseguem um final histórico. Se um deles concluir antes de você, você perde.</div>
+      <div class="row" style="margin-top:12px"><button id="ngGo" class="primary">Iniciar jogo</button><button data-mn="back">Cancelar</button></div></div>`;
+    modal(h);
+    const keep = f => { const nb=$('#nBot').value; f(); showSetup(); $('#nBot').value=nb; };
+    $('#regSel').onchange = e => keep(() => { setupRegion = e.target.value; setupPlayers.forEach(p => p.goal = null); });
+    $('#nPl').onchange = e => keep(() => { const n = +e.target.value; while (setupPlayers.length<n){ setupPlayers.push({cid:topIn(setupRegion,1,setupPlayers.map(q=>q.cid))[0], goal:null}); } setupPlayers.length = n; });
+    ov.querySelectorAll('[data-pc]').forEach(s => s.onchange = () => keep(() => { setupPlayers[+s.dataset.pc].cid = s.value; setupPlayers[+s.dataset.pc].goal = null; }));
+    ov.querySelectorAll('[data-pg]').forEach(s => s.onchange = () => keep(() => { setupPlayers[+s.dataset.pg].goal = s.value; }));
+  }
+  function startFromSetup(){
+    const nb = +$('#nBot').value;
+    const cids = setupPlayers.map(p=>p.cid);
+    if (new Set(cids).size !== cids.length){ toast('Cada jogador precisa de um país diferente.'); return; }
+    Game.newGame({humans:setupPlayers.map((p,i)=>({cid:p.cid, goal:p.goal, name:'Jogador '+(i+1)})), botGoals:Math.min(nb, Math.max(0, Game.regionIds(setupRegion).size - setupPlayers.length)), region:setupRegion});
+    G = Game.G; S.sel = G.actors[setupPlayers[0].cid].capP; S.tab='nacao'; S.auto=false; endMove();
+    closeModal(); modalKind=null; renderModes(); fit(); fitRegion(); renderAll();
+    focusOn(S.sel, G.region==='mundo' ? 3.2 : 2.4); startTutor();
+    toast('Boa sorte, líder!');
+  }
+  function focusOn(pid, zoom){
+    S.k = Math.max(S.k, S.W/420*zoom/1.5); S.tx = S.W/2 - PX[pid]*S.k; S.ty = S.H/2 - PY[pid]*S.k; clampView(); redraw();
+  }
+  function showOver(){
+    modalKind = 'over';
+    const o = G.over; let h = ''; const a = o.actor ? G.actors[o.actor] : null;
+    if (o.kind==='ending'){
+      h = `<h2 style="font-size:28px">${o.human?'🏆 VITÓRIA!':'💀 O jogo terminou'}</h2><p><b>${a.name}</b> ${a.human>=0?`(${G.players[a.human].name})`:'(bot)'} concluiu o final <b class="gold">${o.ending.nome}</b> em ${MESES[G.month]}/${G.year}.</p><p class="muted">${o.ending.desc}</p>${!o.human && G.players.length ? '<p class="bad">Nenhum jogador humano alcançou seu objetivo a tempo.</p>' : ''}`;
+    } else if (o.kind==='allout') h = `<h2>💀 Todos os jogadores foram eliminados</h2><p>O mundo seguiu sem vocês.</p>`;
+    else h = `<h2>⌛ Fim dos tempos (${G.year})</h2><p>Ninguém concluiu seu final. A maior potência foi <b>${a?a.name:'—'}</b>.</p>`;
+    h += `<button class="choice" data-mn="new">🆕 Novo jogo</button><button class="choice" data-mn="close">👁 Continuar observando o mapa</button>`;
+    modal(hero(o.kind==='ending' && o.human ? 'ending' : 'over') + h);
+    SFX.play(o.kind==='ending' && o.human ? 'win' : 'lose');
+  }
+
+
+  /* ---------- tutorial: primeiros passos ---------- */
+  const TUT = [['budget','🏛️ Ajuste o orçamento na aba Nação (imposto, pesquisa, investimento).'],['build','🏗️ Construa algo na aba Construir (clique numa província sua).'],['train','🎖️ Recrute tropas na aba Recrutar.'],
+    ['res','📦 Abra 📦 Recursos e veja o mercado mundial.'],['policy','⚖️ Mude uma lei, política ou doutrina (abas Governo e Políticas).'],['target','🎯 Clique num país vizinho no mapa e veja a aba Alvo.'],['move','🚩 Mova tropas: aba Local → Mover/atacar.'],['turn','⏭️ Termine o turno (Fim do turno).']];
+  let tutOn = false; const tutDone = {};
+  function tutOff(){ try { return localStorage.getItem('geo_tut_off')==='1'; } catch(e){ return false; } }
+  function startTutor(){ if (tutOff() || G.players.length===0) { $('#tutor').style.display='none'; return; } tutOn = true; for (const k in tutDone) delete tutDone[k]; renderTutor(); }
+  function tut(k){ if (!tutOn || tutDone[k]) return; tutDone[k] = 1; renderTutor(); }
+  function renderTutor(){
+    const box = $('#tutor'); if (!tutOn){ box.style.display='none'; return; }
+    const done = TUT.filter(t => tutDone[t[0]]).length;
+    box.style.display = 'block';
+    box.innerHTML = `<div class="th">🧭 Primeiros passos <span class="muted small">${done}/${TUT.length}</span><button class="small" data-tt="x" title="Fechar o tutorial">✖</button></div>` +
+      TUT.map(t => `<div class="ts ${tutDone[t[0]]?'done':''}">${tutDone[t[0]]?'✅':'⬜'} ${t[1]}</div>`).join('') +
+      (done===TUT.length ? `<div class="ts done">🎉 Pronto! Agora é com você. <button class="small" data-tt="off">Não mostrar mais</button></div>` : `<div class="small muted" style="margin-top:4px"><a href="#" data-tt="off">não mostrar de novo</a></div>`);
+  }
+  $('#tutor').addEventListener('click', e => { const b = e.target.closest('[data-tt]'); if (!b) return; e.preventDefault(); if (b.dataset.tt==='off'){ try { localStorage.setItem('geo_tut_off','1'); } catch(x){} } tutOn = false; renderTutor(); });
+
+  /* ---------- turnos ---------- */
+  function afterEnd(r){
+    if (S.move) endMove();
+    if (r && r.nextPlayer){
+      modalKind = 'switch'; const p = G.players[G.cur];
+      modal(`${hero('switch')}<h2>🎮 Vez de ${p.name}</h2><p>Passe o computador para <b>${p.name}</b> (${G.actors[p.cid]?G.actors[p.cid].name:''}).</p><button class="choice primary" id="swGo">Continuar</button>`);
+    } else if (r && r.simulated && G.players.length>1){
+      modalKind = 'switch'; const p = G.players[G.cur];
+      modal(`<h2>📅 ${MESES[G.month]}/${G.year}</h2><p>Novo mês. Vez de <b>${p.name}</b>.</p><button class="choice primary" id="swGo">Continuar</button>`);
+    }
+    if (G.over) modalKind = null;
+    if (r && r.simulated) Store.save(0);
+    if (S.sel && !G.prov[S.sel]) S.sel = null;
+    renderAll();
+  }
+  function snapOf(a){ return a ? {t:a.treasury, gdp:a.c.gdp, pts:a.c.pts, prov:a.prov.length, stab:a.stab, news0:G.news[0], war:Game.warsOf(a.id).length} : null; }
+  function showDigest(snap){
+    const a = me(); const box = $('#digest'); if (!a || !snap){ box.style.display='none'; return; }
+    const d = (v, f) => v>=0 ? '<span class="ok">▲ '+f(v)+'</span>' : '<span class="bad">▼ '+f(-v)+'</span>';
+    const fresh = []; for (const n of G.news){ if (n===snap.news0 || (snap.news0 && n.text===snap.news0.text && n.type===snap.news0.type && n.turn===snap.news0.turn)) break; fresh.push(n); if (fresh.length>80) break; }
+    const mineN = fresh.filter(n => !n.minor && (n.imp>=2 || n.who.includes(a.id))).slice(0, 7);
+    const pend = Game.pendingFor(a.id);
+    let h = `<div class="dh">📅 Resumo — ${MESES[(G.month+11)%12]}/${G.month===0?G.year-1:G.year} <button data-dg="x" class="small">✖</button></div>
+      <div class="dl">💰 Saldo do mês: <b class="${a.net>=0?'ok':'bad'}">${a.net>=0?'+':'−'}${fmt(Math.abs(a.net||0))}</b> · tesouro ${fmt(a.treasury)}</div>
+      <div class="dl">📈 PIB ${d(a.c.gdp-snap.gdp, v=>fmt(v))} · ❤️ estabilidade ${d(a.stab-snap.stab, v=>v.toFixed(1))}</div>
+      <div class="dl">🪖 Poder ${d(a.c.pts-snap.pts, v=>v.toFixed(1)+' pts')} · 📍 ${a.prov.length} províncias${a.prov.length!==snap.prov?' ('+(a.prov.length>snap.prov?'+':'')+(a.prov.length-snap.prov)+')':''}${Game.warsOf(a.id).length?' · ⚔️ '+Game.warsOf(a.id).length+' guerra(s)':''}</div>`;
+    if (mineN.length) h += `<div class="dn">${mineN.map(n => `<div class="${n.type}">${n.text}</div>`).join('')}</div>`;
+    if (pend) h += `<div class="dl gold">📨 ${pend} decisão(ões)/proposta(s) aguardando você.</div>`;
+    h += `<div class="dl"><button class="small" data-dg="news">📰 Ver notícias</button></div>`;
+    box.innerHTML = h; box.style.display = 'block'; clearTimeout(showDigest.t); showDigest.t = setTimeout(() => { box.style.display = 'none'; }, 16000);
+  }
+  $('#digest').addEventListener('click', e => { const b = e.target.closest('[data-dg]'); if (!b) return; if (b.dataset.dg==='news'){ S.tab='noticias'; renderAll(); } $('#digest').style.display='none'; });
+  function endTurn(){
+    if (!G || G.over) return;
+    const a = me();
+    if (NET.isOn()){ if ((G.events[a.id]||[]).length){ toast('Resolva as decisões pendentes antes de encerrar o turno.'); checkModals(); return; } SFX.play('turn'); NET.endTurn(snapOf(a)); return; }
+    if (a){ if ((G.events[a.id]||[]).length){ toast('Resolva as decisões pendentes antes de encerrar o turno.'); checkModals(); return; } if (a.calls.length && S.tab!=='militar') toast('Você tem convocações de aliados na aba Militar.'); }
+    const snap = snapOf(a); tut('turn');
+    const r = Game.endTurn(); afterEnd(r);
+    if (r && r.simulated && G.players.length===1 && !G.over) showDigest(snap);
+  }
+  $('#bEnd').onclick = () => { SFX.play('turn'); endTurn(); };
+  const snd = $('#bSnd'); const sndLabel = () => { snd.textContent = SFX.muted ? '🔇' : '🔊'; }; sndLabel();
+  snd.onclick = () => { SFX.toggle(); sndLabel(); };
+  document.addEventListener('click', e => { const b = e.target.closest && e.target.closest('button'); if (b && b.id!=='bSnd' && b.id!=='bEnd') SFX.play('click'); });
+  function advance(n){
+    if (G.players.length>1){ toast('Avanço automático só no modo de 1 jogador.'); return; }
+    let left = n; S.auto = true; renderTop();
+    (function step(){
+      if (!S.auto || G.over || left<=0){ S.auto=false; renderAll(); return; }
+      const a = me();
+      if (a && (G.events[a.id]||[]).length){ S.auto=false; renderAll(); return; }
+      const wasWars = a ? Game.warsOf(a.id).length : 0;
+      Game.endTurn(); left--;
+      if (a){ const b = Game.curActor(); if (!b) S.auto=false; else if (b.calls.length || G.offers.some(o=>o.to===b.id) || Game.warsOf(b.id).length>wasWars) S.auto=false; }
+      renderAll();
+      if (S.auto) setTimeout(step, 90); else Store.save(0);
+    })();
+  }
+  $('#bAuto').onclick = () => { if (S.auto){ S.auto=false; renderTop(); } else advance(600); };
+  $('#b12').onclick = () => { if (!S.auto) advance(12); };
+  $('#bMenu').onclick = showMenu;
+
+  buildPaths(); resize(); fit(); renderModes();
+  requestAnimationFrame(frame);
+  showMenu();
+  window.UI = {S, renderAll, focusOn, startMove, showBuildScreen, showTroopsScreen};
+  function enterOnline(idx){
+    G = Game.G; G.cur = idx; S.tab = 'nacao'; S.auto = false; S.sel = Game.findPlayerActor(idx).capP; lastNews = null; endMove(); closeModal(); modalKind = null; document.body.classList.add('online');
+    renderModes(); fit(); fitRegion(); renderAll(); focusOn(S.sel, G.region==='mundo' ? 3.2 : 2.4); startTutor(); toast('Partida online iniciada. Boa sorte!');
+  }
+  function onNetChange(o){
+    if (!G || !Game.G) return; G = Game.G; if (S.sel && !G.prov[S.sel] && !G.sea[S.sel]) S.sel = null;
+    const b = $('#bEnd'); const w = NET.waiting(), mine = NET.role()==='host' ? !!NET.S.ready.H : !!NET.S.me.ready;
+    if (o && o.ready){ NET.S.waitList = o.ready; }
+    if (b){ b.textContent = mine ? '⏳ Aguardando… (cancelar)' : 'Fim do turno ➜'; }
+    if (o && o.sim){ b.textContent = 'Fim do turno ➜'; Game.recalcAll(); renderAll(); if (G.players.length >= 1 && o.snap) showDigest(o.snap); if (!G.over) Store.save(0); SFX.play('turn'); }
+    else if (!o || !o.ready) { Game.recalcAll(); renderAll(); }
+    else renderTop();
+  }
+  function onRemote(fn, res){
+    if (fn === 'lobby'){ toast(res.msg, 3500); return; }
+    const msg = typeof res === 'string' ? res : (res && res.msg); if (msg) toast(msg, 4500);
+    Game.recalcAll(); renderAll(); if (res && res.battle && res.battle.rep) showReport(res.battle.rep);
+    if (S.mis && fn==='MIL.launch') endMove();
+  }
+  return {enterOnline, onNetChange, onRemote, toast, snapOf, S, renderAll, focusOn, showBuildScreen, showTroopsScreen, showResScreen, showMisScreen, showUnlockScreen, showReport, startMissile, startFromSetup, setSetup:p=>{setupPlayers=p;}, getG:()=>G, startMove, clickProv, endMove};
+})();
