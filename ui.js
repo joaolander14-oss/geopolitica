@@ -277,7 +277,11 @@ const UI = (function(){
         const r = Game.moveUnits(a.id, S.move.from, S.move.list, id);
         toast(r.msg, r.ok ? 5200 : 3600);
         if (r.ok){ tut('move'); S.sel = id; endMove(); Game.recalcAll(); S.tab = 'prov'; renderAll(); if (r.battle && r.battle.rep) showReport(r.battle.rep); return; }
-      } else { const pl = Game.planMove(a.id, S.move.from, S.move.list, id); toast(pl.err || 'Destino inválido.'); }
+      } else { const pl = Game.planMove(a.id, S.move.from, S.move.list, id);
+        const po = pl.err ? MIL.planMove(a.id, S.move.from, S.move.list, id, {order:true}) : null;
+        if (po && !po.err && !po.hostile && po.path && po.turns > 1){
+          if (confirm(`Fora do alcance de um turno. Mover em etapas por território amigo levará cerca de ${po.turns} turnos (as tropas andam sozinhas a cada mês). Confirmar a marcha?`)){ const r2 = Game.moveUnits(a.id, S.move.from, S.move.list, id, {plan:true}); toast(r2.msg || 'Marcha ordenada.', 4200); endMove(); Game.recalcAll(); renderAll(); }
+        } else toast(pl.err || 'Destino inválido.'); }
       return;
     }
     S.sel = id; if (a && id[0]!=='@' && G.prov[id].o!==a.id) tut('target');
@@ -420,7 +424,7 @@ const UI = (function(){
   function netParts(a){
     const c = a.c, f = a.fin, proj = !f;
     const F = f || {inc:c.inc, pub:FISC.pubTotal(a)*c.inc, tech:a.bud.tech*c.inc, inv:a.bud.inv*c.inc, upk:c.upkeep, adm:adminOf(a), drain:0, trade:0};
-    const rows = [['Arrecadação de impostos', F.inc], ['Serviços públicos (16 áreas)', -F.pub], ['Dinheiro impresso', F.print||0], ['Juros da dívida', -(F.intr||0)], ['Pesquisa', -F.tech], ['Investimento', -F.inv], ['Manutenção das tropas', -F.upk], ['Administração do Estado', -F.adm], ['Comércio de recursos (vendas − compras)', F.trade||0], ['Gastos ociosos / inflação do caixa', -F.drain]];
+    const rows = [['Arrecadação de impostos', F.inc], ['Serviços públicos (16 áreas)', -F.pub], ['Dinheiro impresso', F.print||0], ['Juros da dívida', -(F.intr||0)], ['Inflação sobre o caixa', F.infl||0], ['Pesquisa', -F.tech], ['Investimento', -F.inv], ['Manutenção das tropas', -F.upk], ['Administração do Estado', -F.adm], ['Comércio de recursos (vendas − compras)', F.trade||0], ['Gastos ociosos / inflação do caixa', -F.drain]];
     const sum = rows.reduce((s,r)=>s+r[1],0);
     const real = a.net !== undefined ? a.net : sum, other = real - sum;
     if (Math.abs(other) > Math.max(.01, Math.abs(real)*.02)) rows.push(['Outros (prédios, ajuda, acordos, vassalagem…)', other]);
@@ -562,7 +566,21 @@ const UI = (function(){
     <h3>🏦 Banco central</h3>
     <div class="sl eco" title="Juros altos esfriam a inflação mas freiam o crescimento e encarecem a dívida. Juros baixos estimulam, mas aquecem os preços."><label>Taxa de juros</label><input type="range" min="0" max="250" value="${Math.round(a.cb.rate*1000)}" data-sl="cb.rate" data-sc="1000"><output>${tenths(a.cb.rate)}</output></div>
     <div class="sl eco" title="Imprimir dinheiro: a cada mês entra essa fração da receita no caixa, mas a inflação dispara."><label>🖨️ Imprimir moeda</label><input type="range" min="0" max="300" value="${Math.round(a.cb.print*1000)}" data-sl="cb.print" data-sc="1000"><output>${tenths(a.cb.print)}</output></div>
+    ${bankPanel(a)}
     <div class="small muted">Meta: inflação entre 1% e 4,5%. Acima de 5% o povo reclama; acima de 8% o crescimento sofre; deflação (preços caindo) trava consumo e encarece as dívidas. Corte juros e use subsídios contra a deflação; suba juros, pare de imprimir e corte déficits contra a inflação.</div>`;
+  }
+  function histChart(a){
+    const h = a.ih || []; if (h.length < 3) return '<div class="small muted">O histórico aparece depois de alguns meses de jogo.</div>';
+    const W = 300, H = 90, line = (i, col, lo, hi) => `<polyline fill="none" stroke="${col}" stroke-width="1.6" points="${h.map((r,k) => (k/(h.length-1)*W).toFixed(1)+','+(H-4-(Math.max(lo,Math.min(hi,r[i]))-lo)/(hi-lo||1)*(H-8)).toFixed(1)).join(' ')}"/>`;
+    const inf = h.map(r => r[0]), tr = h.map(r => r[1]), rt = h.map(r => r[2]);
+    const rg = arr => [Math.min(...arr), Math.max(...arr)];
+    const [il, ih] = rg(inf), [tl, th] = rg(tr), [rl, rh] = rg(rt);
+    return `<svg viewBox="0 0 ${W} ${H}" style="width:100%;max-width:420px;background:#0e1822;border-radius:6px">${line(0,'#e0b44a',il,ih)}${line(1,'#5db3c9',tl,th)}${line(2,'#d9473f',rl,rh)}</svg>
+      <div class="small"><span style="color:#e0b44a">━ inflação ${il.toFixed(1)}…${ih.toFixed(1)}%</span> · <span style="color:#5db3c9">━ tesouro/dívida ${fmt(tl)}…${fmt(th)}</span> · <span style="color:#d9473f">━ juros ${rl.toFixed(1)}…${rh.toFixed(1)}%</span></div>`;
+  }
+  function bankPanel(a){
+    const t = a.itarget === undefined ? a.infl : a.itarget, r = a.cb.rate, pos = r > .05 ? '🔒 apertando (juros altos)' : r < .03 ? '🔓 afrouxando (juros baixos)' : '⚖️ neutra';
+    return `<div class="card" style="margin:8px 0"><div class="small">🏦 <b>Banco central</b> — postura ${pos}${a.cb.print>0?' · 🖨️ imprimindo '+tenths(a.cb.print)+' da receita/mês':''}<br>Inflação atual <b class="${FISC.label(a.infl)[1]}">${(a.infl*100).toFixed(1)}%</b> · meta do mês (para onde os preços tendem) <b>${(t*100).toFixed(1)}%</b> · juros <b>${tenths(r)}</b>${a.human<0?'':' · a IA do banco só atua nos países controlados por bots'}</div><div style="margin-top:6px">${histChart(a)}</div></div>`;
   }
   function ecoUpdate(a){
     const t = $('#ecoTop'); if (t) t.innerHTML = ecoTop(a);
@@ -842,12 +860,13 @@ const UI = (function(){
   function coalHtml(a){
     const P = a.parl, sz = P.size, sh = POL.govShare(a);
     const chip = (p,i) => `<div class="party" draggable="true" data-drag="party:${i}" style="border-left:6px solid ${p.c}"><b>${p.n}</b>${i===P.lead?' <span class="gold small">★ chefe</span>':''}<div class="small muted">${p.e<-.2?'esquerda':p.e>.2?'direita':'centro'} · ${p.s<-.2?'liberal':p.s>.2?'autoritário':'moderado'} · <b>${Math.round(p.seat*sz)}</b> cadeiras (${Math.round(p.seat*100)}%)</div></div>`;
+    const vlog = (a.vlog||[]).length ? `<h3>🗳️ Histórico de votações</h3>${a.vlog.map(v => `<div class="law"><div class="small"><b>${LAWS[v.law] ? LAWS[v.law].nome : v.law}</b> (${v.enact?'aprovar':'revogar'}) — <span class="${v.out==='aprovada'?'ok':'bad'}">${v.out}</span> <span class="muted">· ${MESES[v.t%12]}/${2025+Math.floor(v.t/12)}</span></div><div class="chips">${v.rows.map(r => `<span style="border-left:4px solid ${r[1]}" title="${r[0]}: ${r[2]}% das cadeiras${r[4]?' (governo)':''}">${r[3]?'✔':'✘'} ${r[0]}</span>`).join('')}</div></div>`).join('')}` : '';
     return `<h3>Parlamento (${sz} cadeiras)</h3>
     <div style="display:flex;height:16px;border-radius:5px;overflow:hidden;margin:6px 0">${P.p.map((p,i)=>`<div title="${p.n}" style="width:${p.seat*100}%;background:${p.c};${P.gov.includes(i)?'':'opacity:.5'}"></div>`).join('')}</div>
     <div class="small">Governo tem <b class="${sh>=.5?'ok':'bad'}">${Math.round(sh*100)}%</b> das cadeiras${sh<.5?' — <b class="bad">minoria: leis passam com mais dificuldade</b>':''}. 🖱️ Arraste os partidos entre as colunas para montar a coalizão (custa 0,4 mês de receita; intervalo de 3 meses).</div>
     <div class="coal"><div class="coalcol" data-coal="gov"><div class="small gold">🏛️ Governo</div>${P.p.map((p,i)=>P.gov.includes(i)?chip(p,i):'').join('')}</div>
       <div class="coalcol" data-coal="opp"><div class="small muted">🗣️ Oposição</div>${P.p.map((p,i)=>P.gov.includes(i)?'':chip(p,i)).join('')}</div></div>
-    <div class="small muted">A coalizão do governo vota com o Executivo; os demais votam por ideologia. ${GOVS[a.gov].plebiscito?'Neste regime as leis vão a plebiscito.':''}</div>`;
+    <div class="small muted">A coalizão do governo vota com o Executivo; os demais votam por ideologia. ${GOVS[a.gov].plebiscito?'Neste regime as leis vão a plebiscito.':''}</div>${vlog}`;
   }
   const dnd = {id:null};
   function dropDone(r){ if (r){ toast(r.msg, 4200); } Game.recalcAll(); renderAll(); }

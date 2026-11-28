@@ -46,7 +46,7 @@ const Game = (function(){
     return `hsl(${((h/10)%360).toFixed(0)},${52+(h%5)*6}%,${48+(h%3)*5}%)`;
   }
   const blv = (pid, t) => (G.prov[pid].bl && G.prov[pid].bl[t]) || 1;
-  const TECH_K = 1.15, TECH_EXP = 1.1;
+  const TECH_K = 1.6, TECH_EXP = 1.1;
   const slotsOf = pid => (PM[pid].f & 1) ? 10 : 4;
   function terrainFor(pid, cid){
     const p = PM[pid], c = CM[cid], h = hash(pid+'t') % 100, lat = Math.abs(p.cy);
@@ -208,6 +208,9 @@ const Game = (function(){
     ECO.initMarket();
     IDS.forEach(id => { const a = makeActor(id); a.tech = 1; G.actors[id] = a; });
     IDS.forEach(id => seedActor(G.actors[id]));
+    IDS.forEach(id => { const a = G.actors[id], KEEP = ['palacio','parlamento','tribunal','silo'];   // deixa espaço livre para construir
+      a.prov.forEach(pid => { const P = G.prov[pid], free = pid===a.capP ? 3 : 1;
+        while (P.b.length > slotsOf(pid) - free){ let k = -1; for (let i=P.b.length-1;i>=0;i--) if (!KEEP.includes(P.b[i])){ k = i; break; } if (k<0) break; delete P.bl[P.b[k]]; P.b.splice(k,1); } }); });
     G.emb = []; G.cartels = INIT_CARTELS.map((c,i) => ({id:i+1, n:c.n, r:c.r, m:c.m.split(' ').filter(x => G.actors[x])}));
     G.region = opts.region || 'mundo'; G.out = {};
     if (G.region !== 'mundo'){ const rs = regionIds(G.region);
@@ -501,7 +504,7 @@ const Game = (function(){
       if (oa >= 20 && od <= oa-25) { sup = w.leadA; foe = w.leadD; } else if (od >= 20 && oa <= od-25) { sup = w.leadD; foe = w.leadA; }
       if (!sup || rnd() > .35) continue;
       const S = G.actors[sup]; if (!S) continue;
-      const n = Math.max(2, Math.round(MA.pts0*.012)); { const Pq = G.prov[S.capP]; Pq.q.push({t:'inf', n, left:3}); Pq.q.push({t:'art', n:Math.ceil(n/3), left:3}); if (MA.tech>=4) Pq.q.push({t:'tnk', n:Math.ceil(n/4), left:3}); }
+      const n = Math.max(2, Math.round(MA.pts0*.012)); { const safe = S.prov.filter(p => !PM[p].a.some(q => isHostile(sup, q))); const Pq = G.prov[safe.length ? (safe.includes(S.capP) ? S.capP : safe.sort((x,y) => G.prov[y].gdp-G.prov[x].gdp)[0]) : S.capP]; Pq.q.push({t:'inf', n, left:3}); Pq.q.push({t:'art', n:Math.ceil(n/3), left:3}); if (MA.tech>=4) Pq.q.push({t:'tnk', n:Math.ceil(n/4), left:3}); }
       const cash = MA.inc*.25; MA.treasury -= cash; S.treasury += cash; addOp(foe, M, -8); addOp(sup, M, 6);
       log(`🛰️ ${MA.name} envia armas e dinheiro a ${S.name} na guerra contra ${nm(foe)}; o carregamento chega em 3 meses (guerra por procuração).`, 'war', [M, sup, foe]);
     }
@@ -935,9 +938,10 @@ const Game = (function(){
     if (!enact && !a.laws[law]) return {ok:false,msg:'Lei não está em vigor.'};
     if (!force){
       const c = lawChance(a, law, enact); a.cd.law = 3;
-      if (rnd() < c.block){ a.leaders.jud.pop += 3; return {ok:false, msg:`⚖️ ${leaderName(a,'jud')} declarou a medida inconstitucional.`}; }
-      if (rnd() > c.pass){ a.appr -= 2; return {ok:false, msg:`🏛️ O legislativo rejeitou a proposta (${Math.round(c.pass*100)}% de chance).`}; }
+      if (rnd() < c.block){ a.leaders.jud.pop += 3; POL.logVote(a, law, enact, 'bloqueada'); return {ok:false, msg:`⚖️ ${leaderName(a,'jud')} declarou a medida inconstitucional.`}; }
+      if (rnd() > c.pass){ a.appr -= 2; POL.logVote(a, law, enact, 'rejeitada'); return {ok:false, msg:`🏛️ O legislativo rejeitou a proposta (${Math.round(c.pass*100)}% de chance).`}; }
     }
+    if (!force) POL.logVote(a, law, enact, 'aprovada');
     if (enact){ if (L.excl && a.laws[L.excl]) delete a.laws[L.excl]; a.laws[law] = 1; a.stab += (L.fx.est||0)*.3; } else delete a.laws[law];
     recalc(a);
     return {ok:true, msg: enact ? `Lei aprovada: ${L.nome}.` : `Lei revogada: ${L.nome}.`};

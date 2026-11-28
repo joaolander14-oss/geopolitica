@@ -30,13 +30,17 @@ const MIL = (function(){
   /* ---------- grafos ---------- */
   function seaN(id){ const G = Game; return G.isZone(id) ? G.ZM[id].a.concat(G.ZM[id].p) : (G.PZ[id] || []); }
   function zoneBlocked(aid, z){ const L = g().sea[z]; return L.g.some(x => Game.atWar(aid, x.o)); }
+  const ROUGH = {mont:2, flor:2, art:2};
+  const stepCost = (n, cap) => Math.min(cap, ROUGH[(g().prov[n]||{}).ter] || 1);   // montanha, floresta e gelo gastam 2 passos
   function landPath(aid, from, to, max){
     const E_ = Game; if (E_.isZone(from)) return null;
-    const par = {[from]:null}, dep = {[from]:0}, q = [from];
-    for (let i=0;i<q.length;i++){ const p = q[i]; if (dep[p] >= max) continue;
-      for (const n of E_.PM[p].a){ if (n in par) continue; par[n] = p; dep[n] = dep[p]+1;
-        if (n===to) return mk(par, to);
-        if (E_.canEnter(aid,n) && !E_.isHostile(aid,n)) q.push(n); } }
+    const par = {[from]:null}, dep = {[from]:0}, done = {}; let open = [from];
+    while (open.length){
+      open.sort((a,b) => dep[a]-dep[b]); const p = open.shift(); if (done[p]) continue; done[p] = 1;
+      if (p===to){ const pa = mk(par, to); pa.c = dep[to]; return pa; }
+      if (p!==from && !(E_.canEnter(aid,p) && !E_.isHostile(aid,p))) continue;
+      for (const n of E_.PM[p].a){ const c = dep[p] + stepCost(n, max); if (c > max) continue; if (!(n in dep) || c < dep[n]){ dep[n] = c; par[n] = p; open.push(n); } }
+    }
     return null;
   }
   function seaPath(aid, from, to, max){
@@ -114,7 +118,7 @@ const MIL = (function(){
       if (!hostile){ if (toZone){ const cg = cargoAt(aid, to); if (cg.air + c.A > cg.capA) return {err:'Sem porta-aviões suficientes nessa zona.'}; } }
       path = [from, to]; mode = hostile ? 'air' : 'rebase';
     }
-    const steps = path.length-1;
+    const steps = path.c !== undefined ? path.c : path.length-1;
     const lim = c.S ? c.mv.S : (mode==='land' ? c.mv.L : 1);
     return {mode, hostile, list, c, path, steps, turns: Math.max(1, Math.ceil(steps/Math.max(1,lim)))};
   }
@@ -141,13 +145,14 @@ const MIL = (function(){
     const E_ = Game, I_ = I();
     let pl = planMove(aid, from, list, to);
     if (pl.err){
-      if (!opt.ai && !opt.fromOrder) return {ok:false, msg:pl.err};     // o jogador não usa ordens de marcha
+      if (!opt.ai && !opt.fromOrder && !opt.plan) return {ok:false, msg:pl.err};     // o jogador só usa ordens quando confirma (opt.plan)
       const po = planMove(aid, from, list, to, {order:true});
       if (po.err) return {ok:false, msg:pl.err};
       if (!opt.fromOrder){ po.list.forEach(x => tagOrder(aid, from, x, to)); return {ok:true, msg:'Ordem registrada (parte no próximo turno).', order:true}; }
       // execução de uma etapa da ordem (um salto por turno)
       const lim = po.c.S ? po.c.mv.S : po.c.mv.L;
       let k = Math.min(lim, po.path.length-1);
+      if (!po.c.S){ k = 0; let cst = 0; while (k < po.path.length-1 && cst + stepCost(po.path[k+1], lim) <= lim){ cst += stepCost(po.path[k+1], lim); k++; } }
       let nxt = po.path[k];
       while (k>0 && (nxt===to || E_.isHostile(aid, nxt))) { k--; nxt = po.path[k]; }
       if (k===0){ po.list.forEach(x => tagOrder(aid, from, x, to)); return {ok:true, msg:'Aguardando caminho livre.', order:true}; }
@@ -567,7 +572,7 @@ const MIL = (function(){
   function ai(a, S){
     const E_ = Game, GG = g(), aid = a.id;
     const locs = Array.from(S.loc[aid] || []);
-    let budget = 50, fleets = 8;
+    let budget = 50, fleets = 8, airBudget = 22;
     const mvAI = (f, l, t) => moveUnits(aid, f, l, t, {ai:true});
     const hostN = pid => E_.PM[pid].a.filter(n => E_.isHostile(aid, n));
     
@@ -575,7 +580,7 @@ const MIL = (function(){
       if (budget <= 0) break;
       const L = E_.LOC(id); if (!L) continue;
       const land = LT.map(t => ({t, n:E_.gCount(id, aid, t, true)})).filter(x => x.n>0);
-      const air = AIRT.map(t => ({t, n:E_.gCount(id, aid, t, true)})).filter(x => x.n>0);
+      let air = AIRT.map(t => ({t, n:E_.gCount(id, aid, t, true)})).filter(x => x.n>0);
       const ships = SHIPT.map(t => ({t, n:E_.gCount(id, aid, t, true)})).filter(x => x.n>0);
       // ---------- marinha ----------
       if (ships.length && fleets > 0 && (E_.isZone(id) || E_.isCoast(id))){
@@ -605,6 +610,20 @@ const MIL = (function(){
         continue;
       }
       const tg = hostN(id);
+      // ---------- ar: ataca qualquer alvo no alcance; senão se desloca para uma base mais perto do front ----------
+      if (air.length && airBudget > 0 && !E_.isZone(id)){
+        const rng = Math.min(...air.map(x => us(aid,x.t).mv));
+        let best = null, bs = 1e9;
+        E_.allLocs().forEach(n => { if (E_.pdist(id,n) > rng) return; const Ln = E_.LOC(n);
+          if (!Ln.g.some(x => E_.atWar(aid, x.o))) return;
+          const d = defStrength(aid, n); if (d > 0 && d < bs){ bs = d; best = n; } });
+        if (best && atkStrength(aid, air) > bs*.2){ mvAI(id, air, best); airBudget--; budget--; air = []; }
+        else if (!best && warsOfAny(aid) && rnd() < .4){
+          let nd = 1e9, ne = null; PROVS.forEach(p => { if (E_.atWar(aid, GG.prov[p.id].o)){ const d = E_.pdist(id, p.id); if (d < nd){ nd = d; ne = p.id; } } });
+          if (ne && nd > rng*.6){ let bb = null, bd = nd - 2; a.prov.forEach(p => { if (p!==id && GG.prov[p].b.includes('basearea') && E_.pdist(id,p) <= rng){ const d = E_.pdist(p, ne); if (d < bd){ bd = d; bb = p; } } });
+            if (bb){ mvAI(id, air, bb); airBudget--; air = []; } }
+        }
+      }
       // ---------- terra: guarnição + ataque ----------
       if (tg.length && land.length){
         const frontlineStack = tg.some(t => GG.prov[t].g.some(g2 => E_.atWar(aid, g2.o)));
@@ -614,23 +633,18 @@ const MIL = (function(){
         const myS = atkStrength(aid, atk);
         let best = null, br = 0;
         tg.forEach(t => { const ds = defStrength(aid, t); const empty = ds <= .01;
-          if (empty && GG.prov[t].protUntil > GG.turn && GG.prov[t].prev===aid && nAtk < 3) return;   // evita vai-e-vem de províncias vazias
+          if (empty && GG.prov[t].protUntil > GG.turn && nAtk < 3) return;   // evita vai-e-vem de províncias vazias
           const r = empty ? 99 : myS/Math.max(.5, ds); if (r > br){ br = r; best = t; } });
         const need = best && defStrength(aid, best) <= .01 ? 0 : (1.7 - a.ambition*.2);
         if (best && nAtk > 0 && br >= need){
           const list = atk.slice(); air.forEach(x => { if (E_.pdist(id,best) <= us(aid,x.t).mv) list.push(x); });
           mvAI(id, list, best); budget--;
+        } else if (best && br < .5 && frontlineStack && nAtk > 0){
+          // perdendo: recua para a província amiga vizinha mais segura (menos inimigos ao redor)
+          let rb = null, rs = 1e9; E_.PM[id].a.forEach(n => { if (GG.prov[n].o!==aid && !E_.isFriendly(aid, GG.prov[n].o)) return; const th = E_.PM[n].a.filter(q => E_.isHostile(aid,q)).length; if (th < rs){ rs = th; rb = n; } });
+          if (rb && rs < tg.length){ const lst = land.filter(x => x.t!=='gen'); if (lst.length){ mvAI(id, lst, rb); budget--; } }
         } else if (best && L.g.some(x => x.o===aid && (x.t==='art'||x.t==='tel'||x.t==='mlrs') && x.mv!==GG.turn)){ bombard(aid, best); budget--; }
         continue;
-      }
-      // ---------- ar: ataques a qualquer alvo no alcance ----------
-      if (air.length){
-        const rng = Math.min(...air.map(x => us(aid,x.t).mv));
-        let best = null, bs = 1e9, bv = 0;
-        E_.allLocs().forEach(n => { if (E_.pdist(id,n) > rng) return; const Ln = E_.LOC(n);
-          const enemy = Ln.g.some(x => E_.atWar(aid, x.o)); if (!enemy) return;
-          const d = defStrength(aid, n); if (d > 0 && (d < bs)){ bs = d; best = n; } });
-        if (best && atkStrength(aid, air) > bs*.25 && rnd() < .8){ mvAI(id, air, best); budget--; }
       }
       // ---------- terra: avanço rumo à fronteira por território amigo ----------
       if (land.length && !tg.length){

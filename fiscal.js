@@ -99,7 +99,9 @@ const FISC = (() => {
     t -= a.sp.subsidios*.25;
     t -= (a.cb.rate-.04)*.5;                                                          // juros altos esfriam os preços
     a.infl = clamp(a.infl + (t-a.infl)*.08, -.1, .9);
+    if (a.fin) a.fin.infl = -a.treasury*a.infl/12*.6;
     a.treasury -= a.treasury*a.infl/12*.6;                                            // inflação corrói poupança e dívida
+    if (a.human >= 0){ a.ih = a.ih || []; a.ih.push([Math.round(a.infl*1000)/10, Math.round(a.treasury*10)/10, Math.round(a.cb.rate*1000)/10]); if (a.ih.length > 120) a.ih.shift(); }
     if (a.cb.print > 0) a.treasury += a.cb.print*inc;
     a.itarget = t;
   };

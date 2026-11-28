@@ -74,7 +74,8 @@ const NETUI = (function(){
     if (!NET.isOn()){ bar.style.display = 'none'; chatBox.style.display = 'none'; return; }
     const w = NET.role()==='host' ? NET.waiting() : (ST.waitList || []), host = NET.role()==='host', mine = host ? !!ST.ready.H : !!ST.me.ready;
     bar.style.display = 'flex';
-    bar.innerHTML = `<span>🌐 <b>${ST.code}</b></span><span class="${w.length?'muted':'ok'}">${w.length ? '⏳ aguardando: '+w.map(esc).join(', ') : '✔ todos prontos'}</span>
+    const chips = (ST.players||[]).map(p => `<span title="${p.connected===false?'desconectado: controlado pela IA':'online'}" class="${p.connected===false?'bad':'ok'}">${p.connected===false?'🤖':'🟢'} ${esc(p.name)}${p.cid&&CM[p.cid]?' ('+esc(CM[p.cid].name)+')':''}</span>`).join(' ');
+    bar.innerHTML = `<span>🌐 <b>${ST.code}</b></span><span style="display:flex;gap:8px;flex-wrap:wrap">${chips}</span><span class="${w.length?'muted':'ok'}">${w.length ? '⏳ aguardando: '+w.map(esc).join(', ') : '✔ todos prontos'}</span>
       ${host && w.length && mine ? '<button class="small" id="nbForce" title="Avança o mês mesmo sem os demais">Avançar mesmo assim</button>' : ''}
       <button class="small" id="nbChat">💬${N.unread?' <b class="bad">'+N.unread+'</b>':''}</button><button class="small" id="nbLeave">Sair</button>`;
     const f = $('#nbForce'); if (f) f.onclick = () => NET.forceAdvance();

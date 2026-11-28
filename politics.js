@@ -97,6 +97,11 @@ const POL = (function(){
     if (a.parl && gv.lib >= .3 && !gv.plebiscito && govShare(a) < .5) p -= .12;
     return {pass:clamp(p,.05,.97), block:blk, sup: a.parl ? support(a, law, enact) : null};
   }
+  function logVote(a, law, enact, out){
+    if (!a.parl) return; let v = LAW_IDE[law] || [0,0]; if (!enact) v = [-v[0], -v[1]];
+    const rows = a.parl.p.map((p,i) => { let sp = clamp(1 - dist(p, v)/1.3, 0, 1); if (a.parl.gov.includes(i)) sp = clamp(sp + .25, 0, 1); return [p.n, p.c, Math.round(p.seat*1000)/10, sp >= .5 ? 1 : 0, a.parl.gov.includes(i) ? 1 : 0]; });
+    a.vlog = a.vlog || []; a.vlog.unshift({t:g().turn, law, enact, out, rows}); if (a.vlog.length > 10) a.vlog.pop();
+  }
   function govShare(a){ return a.parl ? a.parl.gov.reduce((s,i) => s + a.parl.p[i].seat, 0) : 1; }
   function moveParty(aid, idx, toGov){
     const a = g().actors[aid]; if (!a || !a.parl || !a.parl.p[idx]) return {ok:false, msg:'Sem parlamento.'};
@@ -129,5 +134,5 @@ const POL = (function(){
     if (rnd() < .01 && a.cd.pol<=0){ const cats = Object.keys(POLICIES); const cat = pick(cats); const opt = pick(Object.keys(POLICIES[cat].o)); if (a.treasury > a.inc*3) setPolicy(a.id, cat, opt); }
     if (Game.warsOf(a.id).length && a.doc==='nenhuma' && rnd() < .05 && a.treasury > a.inc*2) setDoctrine(a.id, pick(AGGR_DOCS.concat(DEF_DOCS)));
   }
-  return {moveParty, govShare, initActor, addMods, setPolicy, setDoctrine, initParl, support, lawChance, election, ai, partyOfExec, formCoalition};
+  return {logVote, moveParty, govShare, initActor, addMods, setPolicy, setDoctrine, initParl, support, lawChance, election, ai, partyOfExec, formCoalition};
 })();

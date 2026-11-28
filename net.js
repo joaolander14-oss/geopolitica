@@ -166,7 +166,7 @@ const NET = (() => {
   /* ---------- turno simultâneo ---------- */
   const humans = () => S.players.filter(p => p.connected !== false);
   function waiting(){ return humans().filter(p => !S.ready[p.host ? 'H' : p.pid]).map(p => p.name); }
-  function broadcastReady(){ const w = waiting(); S.T.bcast({t:'rdy', w}); emit('onChange', {ready:w}); }
+  function broadcastReady(){ const w = waiting(); S.T.bcast({t:'rdy', w, pl:pubPlayers()}); emit('onChange', {ready:w}); }
   function checkAdvance(){ if (S.started && waiting().length === 0) advance(); }
   function advance(){
     if (!S.started || Game.G.over) return;
@@ -220,7 +220,7 @@ const NET = (() => {
     if (m.t === 'rejoin'){ S.started = true; return; }
     if (m.t === 'diff'){
       const d = JSON.parse(await ungz(m.p)); if (m.sim) S.me.ready = false; Game.applyPatch(d); Game.recalcAll(); const snap = S.snap; if (m.sim) S.snap = null; emit('onChange', {sim:!!m.sim, snap}); return; }
-    if (m.t === 'rdy'){ emit('onChange', {ready:m.w}); return; }
+    if (m.t === 'rdy'){ const old = S.players; S.players = m.pl || old; (m.pl||[]).forEach((p,i) => { if (old[i] && old[i].connected !== false && p.connected === false) emit('onChat', {from:'🌐', text:p.name+' caiu — a IA assumiu.'}); }); emit('onChange', {ready:m.w}); return; }
     if (m.t === 'rpcr'){ const fn = S.pending[m.id]; delete S.pending[m.id]; emit('onRemote', fn, m.res); return; }
     if (m.t === 'chat'){ const c = {from:m.from, text:m.text}; S.chat.push(c); emit('onChat', c); return; }
     if (m.t === 'err'){ emit('onRemote', 'lobby', {ok:false, msg:m.msg}); return; }
