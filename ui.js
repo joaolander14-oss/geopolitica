@@ -1255,7 +1255,7 @@ const UI = (function(){
     async function unpack(p){ if (p.startsWith('gz:')){ return await new Response(new Blob([unb64(p.slice(3))]).stream().pipeThrough(new DecompressionStream('gzip'))).text(); } return p.slice(4); }
     const meta = n => { try { return JSON.parse(localStorage.getItem('geo7_meta_'+n)); } catch(e){ return null; } };
     async function save(n){
-      if (!G) return false;
+      if (!G || G.tut) return false;
       try { const str = Game.serialize(); const p = await pack(str); localStorage.setItem('geo7_slot_'+n, p);
         const a = Game.findPlayerActor(0) || Game.curActor(); localStorage.setItem('geo7_meta_'+n, JSON.stringify({n, year:G.year, month:G.month, who:a?a.name:'Observador', region:G.region||'mundo', at:Date.now(), kb:Math.round(p.length/1024)})); return true; }
       catch(e){ if (n!==0) toast('Não foi possível salvar (armazenamento cheio?). Exporte para arquivo.', 5000); return false; }
@@ -1291,6 +1291,7 @@ const UI = (function(){
     modal(`<h1 class="title">🌍 Soberania Mundial <small style="font-size:14px;color:var(--mut)">v2</small></h1><div class="sub">Geopolítica, províncias, construções, tropas estilo atWar, política e traições — ${IDS.length} nações, ${PROVS.length} províncias.</div>
       ${G?`<button class="choice" data-mn="resume">▶ Continuar partida atual</button>`:''}
       <button class="choice" data-mn="new">🆕 Novo jogo<small>Escolha 1–4 jogadores (revezando no mesmo computador) e seus países e finais históricos.</small></button>
+      <button class="choice" data-mn="tutorial">🎓 Tutorial guiado com voz<small>Uma partida de treino que ensina tudo: economia, política, tropas, guerra, mísseis, diplomacia e o modo online — narrado em português.</small></button>
       <button class="choice" data-mn="online">🌐 Jogar online<small>Crie uma sala e convide amigos pelo código (até 4 jogadores, turnos simultâneos), ou entre numa sala.</small></button>
       <button class="choice" data-mn="slots">💾 Salvar / carregar / exportar<small>5 slots + autosave, exportação e importação de arquivo.</small></button>
       <button class="choice" data-mn="help">📖 Como jogar</button>`);
@@ -1314,6 +1315,7 @@ const UI = (function(){
   let menuAct = function(k){
     if (k==='resume'){ closeModal(); modalKind=null; renderAll(); }
     else if (k==='new') showSetup();
+    else if (k==='tutorial'){ closeModal(); modalKind=null; GUIDE.start(); }
     else if (k==='online'){ closeModal(); modalKind=null; NETUI.open(); }
     else if (k==='slots') showSlots();
     else if (k==='load'){ if (Game.load()){ G = Game.G; closeModal(); modalKind=null; S.sel=null; endMove(); renderModes(); fit(); fitRegion(); renderAll(); toast('Jogo carregado.'); } }
@@ -1484,5 +1486,6 @@ const UI = (function(){
     Game.recalcAll(); renderAll(); if (res && res.battle && res.battle.rep) showReport(res.battle.rep);
     if (S.mis && fn==='MIL.launch') endMove();
   }
-  return {enterOnline, onNetChange, onRemote, toast, snapOf, S, renderAll, focusOn, showBuildScreen, showTroopsScreen, showResScreen, showMisScreen, showUnlockScreen, showReport, startMissile, startFromSetup, setSetup:p=>{setupPlayers=p;}, getG:()=>G, startMove, clickProv, endMove};
+  function begin(){ G = Game.G; lastNews = null; S.sel = Game.findPlayerActor(0).capP; S.tab = 'nacao'; S.auto = false; endMove(); closeModal(); modalKind = null; document.body.classList.remove('online'); $('#tutor').style.display = 'none'; renderModes(); fit(); fitRegion(); renderAll(); focusOn(S.sel, 2.4); }
+  return {begin, closeModal, showArtScreen, enterOnline, onNetChange, onRemote, toast, snapOf, S, renderAll, focusOn, showBuildScreen, showTroopsScreen, showResScreen, showMisScreen, showUnlockScreen, showReport, startMissile, startFromSetup, setSetup:p=>{setupPlayers=p;}, getG:()=>G, startMove, clickProv, endMove};
 })();
