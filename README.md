@@ -2,7 +2,7 @@
 
 Jogo de **geopolítica e militarismo** por turnos (1 turno = 1 mês) feito só com HTML, CSS e JavaScript — sem instalação, sem build.
 
-- 198 nações, 743 províncias, zonas marítimas, tropas no estilo *atWar* (55 tipos), mísseis, recursos e comércio
+- 198 nações, 743 províncias, zonas marítimas, tropas no estilo *atWar* (72 tipos), mísseis, recursos e comércio
 - Política: 3 poderes, partidos e coalizões, leis, políticas, doutrinas, eleições e golpes
 - **Economia (v4):** 6 impostos, 16 áreas de gasto, inflação/deflação e banco central
 - **Gabinete com arrastar-e-soltar (v4):** banco de candidatos, troca de cargos, coalizão arrastando partidos
