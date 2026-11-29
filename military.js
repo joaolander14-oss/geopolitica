@@ -195,7 +195,7 @@ const MIL = (function(){
       if (cap.A > cap.capA){ const fa = cap.capA/Math.max(1,cap.A); list.forEach(x => { if (UNITS[x.t].dom==='A') x.n = Math.floor(x.n*fa); }); }
       let use = Math.max(1, Math.ceil(n*.15)); mines.forEach(x => { const k = Math.min(x.n, use); x.n -= k; use -= k; }); E_.LOC(z).g = E_.LOC(z).g.filter(x => x.n>0);
       msg = `🧲 Minas navais em ${E_.lname(z)}! A frota de ${E_.nm(aid)} perdeu ${lostN} navio(s).`;
-      I_.log(msg, 'battle', [aid, mines[0].o], false);
+      I_.log(msg, 'battle', [aid, mines[0].o], false); noteS(mines[0].o, null, z, {min:Math.max(1, Math.round(n))});
       if (!list.some(x => x.n>0 && UNITS[x.t].dom==='S')) break;
     }
     return msg;
@@ -343,7 +343,7 @@ const MIL = (function(){
     if (humanIn){ GG.reports = GG.reports || {}; [aid, ctx.defOwner, oldOwner].forEach(o => { if (o && GG.actors[o] && GG.actors[o].human>=0) GG.reports[o] = rep; }); }
     { const top = m => Object.keys(m).sort((x,y) => m[y]-m[x])[0] || 'inf', sm = m => Object.values(m).reduce((s,v)=>s+v,0);
       const aLs = sm(attLost), dLs = sm(defLost);
-      noteB(loc, aLs, dLs, 'b', captured, isP ? {ao:aid, do:oldOwner || ctx.defOwner, from:from && !E_.isZone(from) ? from : null, a0:sm(att), d0:sm(ctx.defMap), at:top(att), dt:top(ctx.defMap), am:Object.assign({}, att), dm:Object.assign({}, ctx.defMap), al:Object.assign({}, attLost), dl:Object.assign({}, defLost), rec:!!(captured && PM_c(loc)===aid), md:mode, sc:(aLs || dLs) ? 1 : 0} : null); }
+      noteB(loc, aLs, dLs, 'b', captured, {ao:aid, do:oldOwner || ctx.defOwner, from:from || null, a0:sm(att), d0:sm(ctx.defMap), at:top(att), dt:top(ctx.defMap), am:Object.assign({}, att), dm:Object.assign({}, ctx.defMap), al:Object.assign({}, attLost), dl:Object.assign({}, defLost), rec:!!(captured && PM_c(loc)===aid), md:mode, sc:(aLs || dLs) ? 1 : 0}); }
     if (captured) L.pr = null;
     else if (isP && ctx.prOwnerHostile && (mode==='land' || mode==='amph' || mode==='para') && from && !E_.isZone(from)){
       const dT = Object.values(ctx.defMap).reduce((s,v)=>s+v,0) || 1, kT = Object.values(defLost).reduce((s,v)=>s+v,0), aT = Object.values(att).reduce((s,v)=>s+v,0) || 1, aL = Object.values(attLost).reduce((s,v)=>s+v,0);
@@ -480,10 +480,10 @@ const MIL = (function(){
     const E_ = Game;
     for (const id of E_.allLocs()){ if (!E_.isZone(id)) continue; const L = E_.LOC(id), sw = {};
       L.g.forEach(x => { if (x.t==='msw') sw[x.o] = (sw[x.o]||0) + x.n; });
-      for (const o in sw){ let k = sw[o]*3; L.g.forEach(x => { if (x.t==='min' && x.o!==o && !E_.isFriendly(o, x.o) && k > 0){ const r = Math.min(x.n, k); x.n -= r; k -= r; } }); }
+      for (const o in sw){ let k = sw[o]*3, cleared = 0; L.g.forEach(x => { if (x.t==='min' && x.o!==o && !E_.isFriendly(o, x.o) && k > 0){ const r = Math.min(x.n, k); x.n -= r; k -= r; cleared += r; } }); if (cleared > 0) noteS(o, null, id, {msw:sw[o]}); }
       if (L.g.some(x => x.n<=0)) L.g = L.g.filter(x => x.n>0); }
   }
-  const ewCount = (loc, aid) => { const L = Game.LOC(loc); return L ? L.g.filter(x => x.t==='ewv' && x.o!==aid && Game.atWar(aid, x.o)).reduce((s,x)=>s+x.n,0) : 0; };
+  const ewCount = (loc, aid) => { const L = Game.LOC(loc); return L ? L.g.filter(x => UNITS[x.t].ew && x.o!==aid && Game.atWar(aid, x.o)).reduce((s,x)=>s+x.n,0) : 0; };
   function cbStep(){
     const GG = g(), E_ = Game; const q = GG.cbq || []; GG.cbq = [];
     q.forEach(e => { if (e.turn >= GG.turn) { GG.cbq.push(e); return; } if (!GG.actors[e.by] || !GG.actors[e.vs] || !E_.atWar(e.by, e.vs)) return;
