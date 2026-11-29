@@ -52,10 +52,60 @@ const SFX = (function(){
       const a = amb; amb = null; try { a.g.gain.cancelScheduledValues(c.currentTime); a.g.gain.setTargetAtTime(.0001, c.currentTime, .4); setTimeout(() => { try { a.o1.stop(); a.o2.stop(); a.l.stop(); } catch(e){} }, 1800); } catch(e){}
     }
   }
+  /* ---------- música de fundo (gerada ao vivo, sem arquivos): pads + arpejo; fica tensa durante guerras ---------- */
+  let mOn = true, mood = 0, mNode = null, mTimer = null, mNext = 0, mBar = 0;
+  try { mOn = localStorage.getItem('geo_music') !== '0'; } catch(e){}
+  const NOTE = n => 440*Math.pow(2, (n-69)/12);
+  const PROG = [ [[57,60,64],[53,57,60],[48,52,55],[55,59,62]],            // calmo: Lá menor – Fá – Dó – Sol
+                 [[50,53,57],[46,50,53],[43,46,50],[45,49,52]] ];          // tenso: Ré menor – Si♭ – Sol menor – Lá
+  function musicBus(c){
+    if (mNode) return mNode;
+    const out = c.createGain(); out.gain.value = .0001; out.gain.setTargetAtTime(.5, c.currentTime, 2);
+    const dl = c.createDelay(1.5), fb = c.createGain(), lp = c.createBiquadFilter(); dl.delayTime.value = .46; fb.gain.value = .38; lp.type = 'lowpass'; lp.frequency.value = 1800;
+    dl.connect(lp); lp.connect(fb); fb.connect(dl); const wet = c.createGain(); wet.gain.value = .45; lp.connect(wet); wet.connect(out); out.connect(c.destination);
+    return mNode = {out, dl};
+  }
+  function mTone(c, bus, f, t, d, type, v, lpf, wet){
+    const o = c.createOscillator(), g = c.createGain(), fl = c.createBiquadFilter(); o.type = type; o.frequency.value = f; fl.type = 'lowpass'; fl.frequency.value = lpf;
+    g.gain.setValueAtTime(.0001, t); g.gain.linearRampToValueAtTime(v, t + Math.min(1.2, d*.35)); g.gain.linearRampToValueAtTime(.0001, t + d);
+    o.connect(fl); fl.connect(g); g.connect(bus.out); if (wet) g.connect(bus.dl); o.start(t); o.stop(t + d + .1);
+  }
+  function mDrum(c, bus, t, f, v){
+    const o = c.createOscillator(), g = c.createGain(); o.type = 'sine'; o.frequency.setValueAtTime(f, t); o.frequency.exponentialRampToValueAtTime(f*.5, t + .25);
+    g.gain.setValueAtTime(v, t); g.gain.exponentialRampToValueAtTime(.0001, t + .35); o.connect(g); g.connect(bus.out); o.start(t); o.stop(t + .4);
+  }
+  function mBarPlay(c, t){
+    const bus = musicBus(c), beat = mood ? .75 : .9, bar = beat*4, ch = PROG[mood][mBar % 4];
+    ch.forEach((n, i) => { mTone(c, bus, NOTE(n), t, bar*1.15, 'triangle', .05, 900, true); mTone(c, bus, NOTE(n+12)*1.002, t + .05*i, bar*1.1, 'sine', .03, 1500, true); });
+    mTone(c, bus, NOTE(ch[0]-24), t, bar*.95, 'sine', .12, 300, false);
+    const arp = [0,1,2,1,2,1,2,1];
+    arp.forEach((k, i) => { if (!mood && (mBar + i) % 3 === 2) return; mTone(c, bus, NOTE(ch[k] + 12 + (i % 4 === 3 ? 12 : 0)), t + i*beat/2, beat*1.6, 'triangle', mood ? .035 : .028, 2200, true); });
+    if (mood){ mDrum(c, bus, t, 70, .35); mDrum(c, bus, t + beat*2, 70, .3); mDrum(c, bus, t + beat*3.5, 90, .18); }
+    mBar++; return bar;
+  }
+  function mSched(){
+    const c = ctx; if (!c || !mOn || muted) return;
+    while (mNext < c.currentTime + 1.6){ if (mNext < c.currentTime) mNext = c.currentTime + .1; mNext += mBarPlay(c, mNext); }
+  }
+  function musicStart(){
+    if (!mOn || muted || mTimer) return; const c = ac(); if (!c) return;
+    const b = musicBus(c); b.out.gain.cancelScheduledValues(c.currentTime); b.out.gain.setTargetAtTime(.5, c.currentTime, 1.5);
+    mNext = c.currentTime + .2; mSched(); mTimer = setInterval(mSched, 400);
+  }
+  function musicStop(){
+    if (mTimer){ clearInterval(mTimer); mTimer = null; }
+    if (ctx && mNode){ mNode.out.gain.cancelScheduledValues(ctx.currentTime); mNode.out.gain.setTargetAtTime(.0001, ctx.currentTime, .6); }
+  }
+  /* navegadores só liberam áudio após um gesto do usuário */
+  const unlock = () => { musicStart(); };
+  try { ['pointerdown','keydown'].forEach(ev => document.addEventListener(ev, unlock, {once:true})); } catch(e){}
   return {
     play(n){ if (muted || !S[n]) return; try { S[n](); } catch(e){} },
     drone(on){ try { drone(on); } catch(e){} },
+    mood(war){ const m = war ? 1 : 0; if (m !== mood){ mood = m; } },
+    get music(){ return mOn; },
+    toggleMusic(){ mOn = !mOn; try { localStorage.setItem('geo_music', mOn ? '1' : '0'); } catch(e){} if (mOn) musicStart(); else musicStop(); return mOn; },
     get muted(){ return muted; },
-    toggle(){ muted = !muted; try { localStorage.setItem('geo_mute', muted?'1':'0'); } catch(e){} if (muted) drone(false); else S.click(); return muted; }
+    toggle(){ muted = !muted; try { localStorage.setItem('geo_mute', muted?'1':'0'); } catch(e){} if (muted){ drone(false); musicStop(); } else { S.click(); musicStart(); } return muted; }
   };
 })();

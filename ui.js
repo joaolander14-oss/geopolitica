@@ -1029,7 +1029,7 @@ const UI = (function(){
     else if (has('betray')) SFX.play('betray'); else if (rel.some(n => n.type==='war' && me0 && n.who.includes(me0.id) && /declar|invad|ataca/i.test(n.text))) SFX.play('siren'); else if (has('war')) SFX.play('war'); else if (rel.some(n => n.type==='diplo' && me0 && n.who.includes(me0.id))) SFX.play('radio'); else if (has('peace')) SFX.play('peace'); else if (has('build')) SFX.play('build');
   }
   const EV_SND = {agente_duplo:'morse', vazamento_docs:'morse', sabotagem_ok:'morse', rede_desmantelada:'morse', decodificacao:'morse', cupula:'radio', embaixador_exp:'radio', asilo:'radio', alianca_prop:'radio', mediacao:'radio', incidente_front:'radio', visita_estado:'radio', ultimato:'siren', sancao_coletiva:'radio', ruptura:'radio', mobiliza_geral:'march', motim:'march', ataque_surpresa:'siren', desercao:'march'};
-  function renderAll(){ detectFX(); { const m0 = Game.curActor(); SFX.drone(!!(m0 && Game.warsOf(m0.id).length)); } renderTop(); renderTabs(); renderPanel(); redraw(); checkModals(); playNews(); }
+  function renderAll(){ detectFX(); { const m0 = Game.curActor(); const w0 = !!(m0 && Game.warsOf(m0.id).length); SFX.drone(w0); SFX.mood(w0); } renderTop(); renderTabs(); renderPanel(); redraw(); checkModals(); playNews(); }
   function renderPanel(){
     const p = $('#panel'); const keep = p.scrollTop; const a = me(); let h = '';
     if (!a && ['nacao','visao','pesquisa','economia','politica','politicas','militar','objetivo'].includes(S.tab)) h = '<p class="muted">Você não tem uma nação neste momento.</p>';
@@ -2106,7 +2106,9 @@ const UI = (function(){
   }
   $('#bEnd').onclick = () => { SFX.play('turn'); endTurn(); };
   const snd = $('#bSnd'); const sndLabel = () => { snd.textContent = SFX.muted ? '🔇' : '🔊'; }; sndLabel();
-  snd.onclick = () => { SFX.toggle(); sndLabel(); };
+  snd.onclick = () => { SFX.toggle(); sndLabel(); musLabel(); };
+  const mus = $('#bMus'); const musLabel = () => { mus.textContent = SFX.music && !SFX.muted ? '🎵' : '🎶'; mus.style.opacity = SFX.music && !SFX.muted ? 1 : .45; }; musLabel();
+  mus.onclick = () => { SFX.toggleMusic(); musLabel(); };
   document.addEventListener('click', e => { const b = e.target.closest && e.target.closest('button'); if (b && b.id!=='bSnd' && b.id!=='bEnd') SFX.play('click'); });
   function advance(n){
     if (G.players.length>1){ toast('Avanço automático só no modo de 1 jogador.'); return; }
