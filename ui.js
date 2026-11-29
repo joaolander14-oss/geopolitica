@@ -1092,11 +1092,12 @@ const UI = (function(){
   /* ----- Visão geral estratégica ----- */
   function qliHtml(a){
     const q = Game.qualityIndex(a), NM = {seg:['🛡️','Segurança'], sau:['🏥','Saúde'], edu:['🎓','Educação'], eco:['💰','Economia'], lib:['🕊️','Liberdade'], amb:['🌳','Meio ambiente']};
+    const pq = Game.peopleQ(a), rm = Game.riskMult(a), mig = a.mig || 0;
     const all = Game.liveActors().map(x => ({id:x.id, t:Game.qualityIndex(x).total})).sort((p,r) => r.t-p.t), rank = all.findIndex(x => x.id===a.id)+1;
     const col = v => v>=65 ? 'var(--ok)' : v>=40 ? 'var(--ac)' : 'var(--bad)';
     return `<h3>🌐 Índice de qualidade do país</h3><div class="card"><div class="row"><div class="grow"><div class="l">Nota geral</div><div class="v" style="color:${col(q.total)}">${q.total.toFixed(0)} <small>/ 100</small></div></div><div class="small muted">#${rank} de ${all.length} no mundo</div></div>
       ${Object.keys(NM).map(k => `<div class="small">${NM[k][0]} ${NM[k][1]} <b style="color:${col(q.sub[k])}">${q.sub[k].toFixed(0)}</b></div>${bar(q.sub[k],100,col(q.sub[k]))}`).join('')}
-      <div class="small muted">Junta segurança (estabilidade, guerras, polícia), saúde, educação (tecnologia e gastos), economia (renda por pessoa, crescimento, inflação), liberdade (regime e leis) e meio ambiente. Os gastos públicos mudam as notas.</div></div>
+      <div class="small muted">Junta segurança (estabilidade, guerras, polícia), saúde, educação (tecnologia e gastos), economia (renda por pessoa, crescimento, inflação), liberdade (regime e leis) e meio ambiente. Os gastos públicos mudam as notas.</div><div class="small">🫂 Bem-estar do povo (segurança, saúde, educação): <b>${pq.toFixed(0)}</b> → risco de golpe e secessão ×${rm.toFixed(2)}; aprovação ${a._qa>=0?'+':''}${(a._qa||0).toFixed(1)}; peso nas eleições. Liberdade e segurança também mexem na opinião das outras nações. 🧳 Migração (último ciclo): <b class="${mig>=0?'ok':'bad'}">${mig>=0?'+':'−'}${Math.round(Math.abs(mig)/1000)} mil</b>. A nota de economia não alimenta nada disso, para evitar ciclo.</div></div>
     <div class="small">🏛️ Consolidação do regime: <b>${Math.round(a.cons===undefined?40:a.cons)}/100</b> ${bar(a.cons===undefined?40:a.cons,100,'#8e7cc3')}<span class="small muted">Sobe com anos de estabilidade e aprovação; cai em guerras e ao trocar de regime. Regimes consolidados sofrem menos golpes.</span></div>`;
   }
   function tabVisao(a){
@@ -1927,7 +1928,7 @@ const UI = (function(){
   }
 
   /* ---------- menu e setup ---------- */
-  const APP_VER = 'v4.21';
+  const APP_VER = 'v4.22';
   function showMenu(){
     modalKind = 'menu';
     const am = Store.meta(0), card = (k, ico, t, d, key, cls) => `<button class="mcard ${cls||''}" data-mn="${k}"><span class="mi">${ico}</span><span class="mt">${t}<kbd>${key}</kbd></span><small>${d}</small></button>`;

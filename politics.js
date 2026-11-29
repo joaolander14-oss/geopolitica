@@ -119,7 +119,7 @@ const POL = (function(){
     a.nextElec = GG.turn + 48;
     if (!a.parl || a.parl.p.length < 2){ initParl(a); return; }
     const ps = a.parl.p, oldLead = a.parl.lead, endorsed = a.endorse; a.endorse = null;
-    const swing = (a.appr - 50)/100*.35;
+    const swing = (a.appr - 50)/100*.35 + (Game.peopleQ(a) - 50)/100*.15;      // povo bem cuidado reelege; povo sofrendo vota na oposição
     ps.forEach((p,i) => { p.seat = Math.max(.02, p.seat*(1 + (a.parl.gov.includes(i) ? swing : -swing*.6) + (rnd()-.5)*.25)); });
     norm(ps); formCoalition(a);
     const winner = ps[a.parl.lead];

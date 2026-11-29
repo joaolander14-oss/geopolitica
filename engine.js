@@ -635,6 +635,7 @@ const Game = (function(){
     if (atWar(a,b)) v -= 70;
     if (B.vassalOf===a) v += 15; if (A.vassalOf===b) v += 10;
     if (CM[A.cap].cont===CM[B.cap].cont) v += 3;
+    { const q = qualityIndex(B).sub; v += ((q.lib + q.seg)/2 - 50)*.06; }      // prestígio: liberdade e segurança do povo
     return v;
   }
   const opinion = (a,b) => Math.round(clamp(baseOp(a,b) + (G.op[a+'>'+b]||0), -100, 100));
@@ -1229,7 +1230,7 @@ const Game = (function(){
     scaleArmy(a, .9); a.nextElec = G.turn + ri(24,48);
     log(`💥 GOLPE DE ESTADO em ${a.name}! ${old} foi deposto; nova liderança: ${leaderName(a,'exec')}${ng==='junta'?' (junta militar)':''}.`, 'politics', [aid].concat(by?[by]:[]));
   }
-  const coupRisk = a => { const base = {junta:.9, tribal:1.0, mon_abs:.3, fascismo:.4, comunismo:.25, teocracia:.2}[a.gov] || .12; return Math.max(0, base*(45-a.stab)/10*(1.6 - a.leaders.defesa.loyal/80)*(1.35 - (a.cons===undefined?40:a.cons)/100*.7)); };
+  const coupRisk = a => { const base = {junta:.9, tribal:1.0, mon_abs:.3, fascismo:.4, comunismo:.25, teocracia:.2}[a.gov] || .12; return Math.max(0, base*(45-a.stab)/10*(1.6 - a.leaders.defesa.loyal/80)*(1.35 - (a.cons===undefined?40:a.cons)/100*.7)*riskMult(a)); };
 
   /* ---------- construção e treinamento ---------- */
   const ppNow = a => (a.c ? a.c.pp : Math.max(.002,a.pp0));
@@ -1402,6 +1403,7 @@ const Game = (function(){
     for (const id of Object.keys(G.actors)){ const a = G.actors[id]; if (a && !a.out && a.human<0 && S.loc[id] && warsOf(id).length) MIL.ai(a, S); }
     G.wars.slice().forEach(w => { if (!w.pending) stepWar(w); });
     for (const id of Object.keys(G.actors)){ const a = G.actors[id]; if (a && !a.out) politicsStep(a); }
+    if (G.turn % 3 === 0) migrationStep();
     for (const k in G.op){ G.op[k] *= .975; if (Math.abs(G.op[k])<.5) delete G.op[k]; }
     G.tr = G.tr.filter(t => { if (t.exp && t.exp<=G.turn){ log(`O pacto entre ${nm(t.a)} e ${nm(t.b)} expirou.`, 'diplo',[t.a,t.b], true); return false; } return true; });
     G.offers = G.offers.filter(o => o.exp > G.turn);
@@ -1448,7 +1450,8 @@ const Game = (function(){
     a.infamy = Math.max(0, a.infamy - .35*(1+(c.m.infdecay||0))); a.traitor = Math.max(0, a.traitor - .025);
     const target = stabParts(a).reduce((x,p) => x + p[1], 0);
     a.stab += (clamp(target,0,100)-a.stab)*.12;
-    a.appr += ((a.stab + (c.m.appr||0) + (c.growth>0.02?6:c.growth<0?-8:0) + (a.leaders.exec.traits.includes('carismatico')?4:0) + (a.bs?a.bs.appr:0)) - a.appr)*.1;
+    { const q = qualityIndex(a).sub; a._qa = ((q.sau + q.edu)/2 - 50)*.18; }
+    a.appr += ((a.stab + (a._qa||0) + (c.m.appr||0) + (c.growth>0.02?6:c.growth<0?-8:0) + (a.leaders.exec.traits.includes('carismatico')?4:0) + (a.bs?a.bs.appr:0)) - a.appr)*.1;
     a.stab = clamp(a.stab,0,100); a.appr = clamp(a.appr,0,100);
     programStep(a);
     if (a.nprog>0){ a.nprog--; if (a.nprog===0){ a.mis.nuclear = (a.mis.nuclear||0) + 2; log(`☢️ ${a.name} testou sua primeira arma nuclear!`, 'war', [a.id]); a.infamy += 12; for (const id in G.actors) if (id!==a.id) addOp(id,a.id,-8);
@@ -1472,6 +1475,14 @@ const Game = (function(){
   }
   /* índice de qualidade do país (estilo IDH): 6 sub-notas de 0 a 100 */
   function qualityIndex(a){
+    if (a._q && a._q.t === G.turn) return a._q.v;
+    const v = qualityCalc(a); a._q = {t:G.turn, v}; return v;
+  }
+  /* o 'bem-estar do povo' (segurança, saúde, educação) e a imagem externa (liberdade, segurança) alimentam golpe, opinião, eleição e migração;
+     a nota de economia NÃO entra em nenhum desses efeitos para não criar um ciclo de crescimento */
+  const peopleQ = a => { const q = qualityIndex(a).sub; return (q.seg + q.sau + q.edu)/3; };
+  const riskMult = a => clamp(1 + (50 - peopleQ(a))*.02, .7, 1.4);
+  function qualityCalc(a){
     const c = a.c || recalc(a), cl = (v) => Math.max(0, Math.min(100, v)), gov = GOVS[a.gov], wars = warsOf(a.id).length, e = k => FISC.e(a, k);
     const seg = cl(40 + a.stab*.4 - wars*9 + e('seguranca')*12 + (a.bs.cnt.policia||0)*2);
     const sau = cl(45 + e('saude')*25 + Math.min(30, c.gpc/1800) + (a.short.alimentos ? -15 : 0));
@@ -1481,6 +1492,16 @@ const Game = (function(){
     const amb = cl(62 + e('ambiente')*22 - wars*4 - Math.min(25, c.gpc/3500) - ((a.bs.cnt.usina||0)+(a.bs.cnt.refinaria||0))*1.5);
     const sub = {seg, sau, edu, eco, lib, amb};
     return {sub, total:(seg*1.1 + sau + edu + eco*1.2 + lib*.9 + amb*.8)/6};
+  }
+  /* migração: gente sai de países com povo sofrendo e vai para o vizinho bem melhor (fronteira aberta: sem guerra nem sanção) */
+  function migrationStep(){
+    const q = {}, net = {}; for (const id in G.actors){ const a = G.actors[id]; if (a && !a.out){ q[id] = peopleQ(a); net[id] = 0; } }
+    for (const pid in G.prov){ const P = G.prov[pid], A = P.o; if (!(A in q) || q[A] > 50 || P.pop < 20000) continue;
+      const nb = (PM[pid] && PM[pid].a || []).map(n => G.prov[n]).filter(N => N && N.o !== A && (N.o in q) && q[N.o] - q[A] >= 9 && !atWar(A, N.o) && !G.tr.some(x => x.t==='sanction' && ((x.a===A && x.b===N.o) || (x.a===N.o && x.b===A))));
+      if (!nb.length) continue;
+      const N = nb.reduce((b, x) => q[x.o] > q[b.o] ? x : b), f = .0015*Math.min(2.5, (q[N.o]-q[A])/12), m = P.pop*f, r = 1 - f;
+      P.pop -= m; P.gdp *= r; N.pop += m; N.gdp += P.gdp/r*f*.7; net[A] -= m; net[N.o] += m*.95; }
+    for (const id in net){ const a = G.actors[id]; a.mig = Math.round(net[id]); if (Math.abs(net[id]) > 150000 && G.turn % 12 === 0) log(`🧳 ${net[id]>0 ? 'Imigrantes chegam a' : 'Êxodo de'} ${a.name}: ${net[id]>0?'+':'−'}${Math.round(Math.abs(net[id])/1000)} mil pessoas.`, 'politics', [id], true); }
   }
   function politicsStep(a){
     if (a.cons === undefined) a.cons = 40;
@@ -1505,7 +1526,7 @@ const Game = (function(){
       if (rec.length){ secede(a.id, rec[rec.length-1]); a.stab += 10; }
       else { a.stab = 30; changeGov(a.id, pick(['junta','republica','oligarquia','tribal','comunismo','fascismo']), 'revolucao'); }
     }
-    if (a.stab < 30 && rnd() < .025*(1 - .7*polCover(a))){ const rec = nonCore(a); if (rec.length) secede(a.id, rec[rec.length-1]); }
+    if (a.stab < 30 && rnd() < .025*(1 - .7*polCover(a))*riskMult(a)){ const rec = nonCore(a); if (rec.length) secede(a.id, rec[rec.length-1]); }
     else if (a.human>=0 && a.stab < 40 && G.turn%4===0 && nonCore(a).length) log(`⚠️ Risco de secessão em ${a.name}: a estabilidade está baixa e há territórios anexados. Estacione polícia de ocupação ou melhore a estabilidade.`, 'politics', [a.id]);
     if (a.vassalOf && G.actors[a.vassalOf]){
       const o = G.actors[a.vassalOf];
@@ -1850,7 +1871,7 @@ const Game = (function(){
     fmt, fmtPop, clamp, nm, opinion, baseOp, mods, recalc, recalcAll, power, actorGdp, worldTotals, ctlProvs, ctlCountries, endingProgress, endingsFor, endingDef, checkEndings, randomGoalFor,
     diploEval, proposeTreaty, breakTreaty, sanction, liftSanction, sendAid, makeVassal, hasTr, alliesOf, atWar, warsOf, getAdj, reach,
     casusBelli, canDeclare, declareWar, answerCall, manualPeace, applyTerms, spyOp, SPY, nukeStrike, coupRisk,
-    PROGRAMS, progErr, startProgram, cyberAttack, bioStrike, askTech, researchPact, shareTech, rpParts, worldTech, intel, techCostFor, techCount, techOK, qualityIndex, setResearch, rpGain, techErr, takeLoan, upgradeUnits, upgradeUnitCost, mergeStacks, rush, setSpec, setAutoRef, startProject, lawChance, setLaw, changeGov, doAction, setBudget, fiscalPreset, setGoal, setAuto, loadState, applyPatch, ensurePool, appoint, swapRoles, refreshPool, fitScore, roleFx, ROLE_FIT, leaderName, titleOf, genLeader, eventInfo, resolveEvent, resolveTerms, pendingFor, acceptOffer, declineOffer,
+    PROGRAMS, progErr, startProgram, cyberAttack, bioStrike, askTech, researchPact, shareTech, rpParts, worldTech, intel, techCostFor, techCount, techOK, qualityIndex, riskMult, peopleQ, setResearch, rpGain, techErr, takeLoan, upgradeUnits, upgradeUnitCost, mergeStacks, rush, setSpec, setAutoRef, startProject, lawChance, setLaw, changeGov, doAction, setBudget, fiscalPreset, setGoal, setAuto, loadState, applyPatch, ensurePool, appoint, swapRoles, refreshPool, fitScore, roleFx, ROLE_FIT, leaderName, titleOf, genLeader, eventInfo, resolveEvent, resolveTerms, pendingFor, acceptOffer, declineOffer,
     curActor, findPlayerActor, annex, secede, colorOf, log, tradeN, sanctionedBy, addOp, rnd,
     blv, canUpgrade, upgradeCost, upgradeBuilding, prospect, remFor, slotsOf, pmult, buildCost, canBuild, buildBuilding, demolish, trainCost, canTrain, trainUnit, disband, massBuild, planMove, moveTargets, moveUnits, gCount, isHostile, isFriendly, pdist, scan, transferProv, ppNow,
     unitAvail, unlockUnit, unlockCost, misAvail, misCost, canMakeMissile, makeMissile, unlockMissile, docCost, matFor,
