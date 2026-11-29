@@ -356,7 +356,7 @@ const Game = (function(){
     gs.sort((x,y) => UNITS[y[1].t].pts - UNITS[x[1].t].pts);
     for (const [L, g] of gs){ if (need <= 0) break; const k = Math.min(g.n, Math.ceil(need/UNITS[g.t].pts)); g.n -= k; need -= k*UNITS[g.t].pts; cut[g.t] = (cut[g.t]||0) + k; }
     for (const id of allLocs()){ const L = LOC(id); if (L.g.some(g => g.n<=0)) L.g = L.g.filter(g => g.n>0); }
-    if (a.human >= 0){ const s = Object.entries(cut).map(([t,n]) => n+UNITS[t].emo).join(' '); if (s) log(`✂️ Falta de dinheiro: ${a.name} dispensou ${s} (as unidades mais caras primeiro).`, 'war', [a.id]); }
+    if (a.human >= 0){ const s = Object.entries(cut).map(([t,n]) => n+'[[u:'+t+']]').join(' '); if (s) log(`✂️ Falta de dinheiro: ${a.name} dispensou ${s} (as unidades mais caras primeiro).`, 'war', [a.id]); }
   }
   /* empréstimos: aliados ou "FMI" */
   /* modernização, pilhas, rush, especialização, projetos */
@@ -1263,7 +1263,7 @@ const Game = (function(){
       if (P.q.length){ P.q.forEach(q => q.left--); const done = P.q.filter(q => q.left<=0); P.q = P.q.filter(q => q.left>0);
         done.forEach(q => { const a = G.actors[P.o]; if (!a) return;
           if (q.m){ a.mis[q.m] = (a.mis[q.m]||0) + q.n; if (a.human>=0) log(`🚀 ${q.n}× ${MISSILES[q.m].n} prontos para lançamento.`, 'build', [P.o]); }
-          else { const dest = (a.autoRef && UNITS[q.t].dom==='L') ? rallyPoint(a, pid) : null; if (dest && dest!==pid) gAdd(pid, P.o, q.t, q.n, G.turn, dest); else gAdd(pid, P.o, q.t, q.n, G.turn); if (a.human>=0) log(`🪖 ${q.n}× ${UNITS[q.t].n} prontos em ${PM[pid].n}${dest&&dest!==pid?' — marchando para o front ('+PM[dest].n+')':''}.`, 'build', [P.o]); } }); }
+          else { const dest = (a.autoRef && UNITS[q.t].dom==='L') ? rallyPoint(a, pid) : null; if (dest && dest!==pid) gAdd(pid, P.o, q.t, q.n, G.turn, dest); else gAdd(pid, P.o, q.t, q.n, G.turn); if (a.human>=0) log(`[[u:${q.t}]] ${q.n}× ${UNITS[q.t].n} prontos em ${PM[pid].n}${dest&&dest!==pid?' — marchando para o front ('+PM[dest].n+')':''}.`, 'build', [P.o]); } }); }
       if (P.b.includes('recrutamento') && !PM[pid].a.some(n => isHostile(P.o, n)) && !isHostile(P.o, pid)){ const a = G.actors[P.o]; if (a && a.c && a.c.pts < a.c.manCap*.5 && a.c.pts < a.pts0*(warsOf(a.id).length?2.5:1.3)){ const dbl = DOCTRINES[a.doc] && DOCTRINES[a.doc].recruit ? 2 : 1; gAdd(pid, P.o, 'mil', Math.max(1, Math.round(a.pts0*.006))*dbl, G.turn); } }
     }
   }

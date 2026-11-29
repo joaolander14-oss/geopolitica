@@ -258,27 +258,30 @@ const UI = (function(){
     atr(s, A, B, p, tt, col){              // transporte: paraquedistas descem devagar e pousam; sem explosão
       const qq = p*1.5, x = A.x + (B.x-A.x)*Math.min(qq, 1.45), y = A.y + (B.y-A.y)*Math.min(qq, 1.45) - 18;
       if (p < .8) strikeIco(x, y, 14, 'atr', col, p > .65 ? (.8-p)/.15 : 1); s.pos = {x, y};
-      const n = Math.min(8, Math.max(3, Math.round(s.nl || 6)));
+      const n = Math.min(8, Math.max(3, Math.round(s.nl || 6))), lt = s.lt || 'par';
       for (let i = 0; i < n; i++){ const st = .34 + i*.022, q = (p - st)/.4; if (q < 0) continue; const e = Math.min(1, q), px = B.x + (i-(n-1)/2)*7 + Math.sin(tt/300 + i)*4*(1-e), py = lerpN(B.y-62, B.y, e*(2-e)*.9 + e*.1);
         ctx.save(); ctx.globalAlpha = q > 1 ? Math.max(0, 1-(q-1)*2.5) : 1; if (e < 1){ ctx.strokeStyle = '#fff'; ctx.lineWidth = 1; ctx.beginPath(); ctx.arc(px, py-5, 5, Math.PI, 0); ctx.stroke(); ctx.beginPath(); ctx.moveTo(px-5, py-5); ctx.lineTo(px, py); ctx.lineTo(px+5, py-5); ctx.stroke(); }
-        ctx.fillStyle = col; ctx.beginPath(); ctx.arc(px, py, 2.4, 0, 6.283); ctx.fill(); ctx.restore(); if (q >= 1 && q < 1.4) burst(px, B.y + 2, 6, (q-1)/.4, '#8be08b'); } },
+        ctx.restore(); strikeIco(px, py + 1, 8, lt, col, q > 1 ? Math.max(0, 1-(q-1)*2.5) : 1); if (q >= 1 && q < 1.4) burst(px, B.y + 2, 6, (q-1)/.4, '#8be08b'); } },
     tanker(s, A, B, p, tt, col){           // só acompanha outro avião, ao lado da formação
       const L = s.follow && s.follow.pos; if (!L || p > 1) return; ctx.save(); ctx.strokeStyle = 'rgba(255,220,120,.7)'; ctx.setLineDash([2,3]); ctx.lineWidth = 1.2; ctx.beginPath(); ctx.moveTo(L.x + 16, L.y + 12); ctx.lineTo(L.x + 3, L.y + 3); ctx.stroke(); ctx.restore(); strikeIco(L.x + 18, L.y + 13, 11, 'atk', col, p > .85 ? (1-p)/.15 : 1); },
     art(s, A, B, p, tt, col){              // um projétil em arco alto e lento
       const h = Math.min(95, Math.hypot(B.x-A.x, B.y-A.y)*.55 + 30), q = p/.82;
+      strikeIco(A.x, A.y + 2, 12, 'art', col, p > .9 ? (1-p)/.1 : 1);
       if (p < .12) burst(A.x, A.y, 10, p/.12, '#ffe08a');
       if (q < 1){ const P = arcPt(A, B, q, h); ctx.save(); ctx.fillStyle = '#ffe9b0'; ctx.beginPath(); ctx.arc(P.x, P.y, 2.6, 0, 6.283); ctx.fill(); ctx.globalAlpha = .3; for (let k = 1; k < 5; k++){ const Q = arcPt(A, B, Math.max(0, q-k*.03), h); ctx.beginPath(); ctx.arc(Q.x, Q.y, 1.6, 0, 6.283); ctx.fill(); } ctx.restore(); }
       else burst(B.x, B.y, 22, (p-.82)/.18, '#ff7a3a'); },
     spg(s, A, B, p, tt, col){              // como a comum, mas a origem se desloca entre disparos
       for (let k = 0; k < 2; k++){ const st = k*.42, pp = (p - st)/.58; if (pp < 0 || pp > 1) continue; const sh = (k ? 11 : -11), perp = Math.hypot(B.y-A.y, B.x-A.x) || 1, ox = A.x - (B.y-A.y)/perp*sh, oy = A.y + (B.x-A.x)/perp*sh;
-        const h = Math.min(80, Math.hypot(B.x-ox, B.y-oy)*.45 + 24), q = pp/.8; if (pp < .1){ burst(ox, oy, 9, pp/.1, '#ffe08a'); ctx.save(); ctx.globalAlpha = .4*(1-pp*8); ctx.fillStyle = '#b9a07a'; ctx.beginPath(); ctx.arc(ox - 6, oy + 3, 6, 0, 6.283); ctx.fill(); ctx.restore(); }
+        const h = Math.min(80, Math.hypot(B.x-ox, B.y-oy)*.45 + 24), q = pp/.8; strikeIco(ox, oy + 2, 12, 'spg', col, pp > .85 ? (1-pp)/.15 : 1); if (pp < .1){ burst(ox, oy, 9, pp/.1, '#ffe08a'); ctx.save(); ctx.globalAlpha = .4*(1-pp*8); ctx.fillStyle = '#b9a07a'; ctx.beginPath(); ctx.arc(ox - 6, oy + 3, 6, 0, 6.283); ctx.fill(); ctx.restore(); }
         if (q < 1){ const P = arcPt({x:ox, y:oy}, B, q, h); ctx.save(); ctx.fillStyle = '#ffe9b0'; ctx.beginPath(); ctx.arc(P.x, P.y, 2.3, 0, 6.283); ctx.fill(); ctx.restore(); } else burst(B.x + (k ? 6 : -6), B.y + (k ? 3 : -3), 18, (pp-.8)/.2, '#ff7a3a'); } },
     mlrs(s, A, B, p, tt, col){             // saraivada de riscos finos e rápidos
+      strikeIco(A.x, A.y + 2, 13, 'mlrs', col, p > .9 ? (1-p)/.1 : 1);
       const N = 10; for (let i = 0; i < N; i++){ const st = i*.04, pp = (p - st)/.5; if (pp < 0) continue; const tx = B.x + (rnd01(i+1)-.5)*54, ty = B.y + (rnd01(i+7)-.5)*34, T = {x:tx, y:ty}, q = Math.min(1, pp);
         if (pp < .1) burst(A.x + (i%3)*3, A.y - (i%2)*3, 8, pp/.1, '#ffd27a');
         if (pp < 1){ const P = arcPt(A, T, q, 22), P0 = arcPt(A, T, Math.max(0, q-.12), 22); ctx.save(); ctx.strokeStyle = '#ffd9a0'; ctx.lineWidth = 1.3; ctx.beginPath(); ctx.moveTo(P0.x, P0.y); ctx.lineTo(P.x, P.y); ctx.stroke(); ctx.restore(); }
         else burst(tx, ty, 11, Math.min(1, (pp-1)/.4), '#ff6a3a'); } },
     naval(s, A, B, p, tt, col){            // projétil naval raso e respingo
+      strikeIco(A.x, A.y + 1, 13, s.t, col, p > .85 ? (1-p)/.15 : 1);
       const q = p/.55; if (p < .1) burst(A.x, A.y, 9, p/.1, '#ffe08a');
       if (q < 1){ const P = arcPt(A, B, q, 12); ctx.save(); ctx.fillStyle = '#fff4c8'; ctx.beginPath(); ctx.arc(P.x, P.y, 2.8, 0, 6.283); ctx.fill(); ctx.restore(); }
       else { const r = (p-.55)/.45; burst(B.x, B.y, 20, r, '#ff8a3a'); if (r < 1){ ctx.save(); ctx.strokeStyle = '#9fd8ff'; ctx.globalAlpha = (1-r)*.8; ctx.lineWidth = 1.8; ctx.beginPath(); ctx.ellipse(B.x, B.y + 4, 8 + r*34, (8 + r*34)*.4, 0, 0, 6.283); ctx.stroke(); ctx.beginPath(); ctx.ellipse(B.x, B.y + 4, 4 + r*20, (4 + r*20)*.4, 0, 0, 6.283); ctx.stroke(); ctx.fillStyle = '#d6efff'; for (let i = 0; i < 6; i++){ const a = i*1.05 + 1, d = r*26, up = Math.sin(r*Math.PI)*16; ctx.fillRect(B.x + Math.cos(a)*d, B.y + 4 + Math.sin(a)*d*.4 - up, 2, 2); } ctx.restore(); } } }
@@ -287,13 +290,13 @@ const UI = (function(){
     const t = performance.now(), me = Game.curActor();
     for (const f of FX.list){ if (f.k !== 'strike') continue; const e = f.e, A = {x:sx(e.from || e.loc), y:sy(e.from || e.loc)}, B = {x:sx(e.loc), y:sy(e.loc)}; if (Math.max(A.x, B.x) < -80 || Math.min(A.x, B.x) > S.W + 80 || Math.max(A.y, B.y) < -80 || Math.min(A.y, B.y) > S.H + 80) continue;
       const Ao = G.actors[e.ao], col = Ao ? Ao.color : '#ffffff', tt0 = t - f.t0;
-      f.sl.forEach(s => { const tt = tt0 - s.delay; if (tt < 0 || tt > s.dur) return; if (!s.nl){ const ty = e.ty || {}; s.nl = Object.keys(ty).filter(k => UNITS[k] && UNITS[k].dom === 'L').reduce((q,k) => q + ty[k], 0) / 2 || 6; } ctx.save(); try { STRK[s.k](s, A, B, tt/s.dur, tt, col); } catch(err){} ctx.restore(); }); }
+      f.sl.forEach(s => { const tt = tt0 - s.delay; if (tt < 0 || tt > s.dur) return; if (!s.lt){ const ty = e.ty || {}, lk = Object.keys(ty).filter(k => UNITS[k] && UNITS[k].dom === 'L'); s.lt = lk.length ? lk.sort((p,q) => ty[q]-ty[p])[0] : 'par'; } if (!s.nl){ const ty = e.ty || {}; s.nl = Object.keys(ty).filter(k => UNITS[k] && UNITS[k].dom === 'L').reduce((q,k) => q + ty[k], 0) / 2 || 6; } ctx.save(); try { STRK[s.k](s, A, B, tt/s.dur, tt, col); } catch(err){} ctx.restore(); }); }
   }
   /* mira do observador avançado: marca a província onde há um olheiro */
   function drawReticles(sx, sy){
     const me = Game.curActor(); if (!me || S.k < 2.5){ S.retAnim = false; return; } const t = performance.now(); let any = false;
     for (const pid of me.prov){ const P = G.prov[pid]; if (!P.g.some(g => g.o === me.id && g.t === 'fo' && g.n > 0)) continue; const x = sx(pid), y = sy(pid); if (x < -30 || x > S.W + 30 || y < -30 || y > S.H + 30) continue; any = true;
-      ctx.save(); ctx.translate(x + 15, y - 17); ctx.rotate(t/2600); ctx.strokeStyle = '#ff6b5e'; ctx.lineWidth = 1.4; ctx.globalAlpha = .75 + .25*Math.sin(t/260); ctx.beginPath(); ctx.arc(0, 0, 8, 0, 6.283); ctx.moveTo(-12, 0); ctx.lineTo(-5, 0); ctx.moveTo(5, 0); ctx.lineTo(12, 0); ctx.moveTo(0, -12); ctx.lineTo(0, -5); ctx.moveTo(0, 5); ctx.lineTo(0, 12); ctx.stroke(); ctx.fillStyle = '#ff6b5e'; ctx.beginPath(); ctx.arc(0, 0, 1.4, 0, 6.283); ctx.fill(); ctx.restore(); }
+      ctx.save(); ctx.translate(x + 15, y - 17); ctx.rotate(t/2600); ctx.strokeStyle = '#ff6b5e'; ctx.lineWidth = 1.4; ctx.globalAlpha = .75 + .25*Math.sin(t/260); ctx.beginPath(); ctx.arc(0, 0, 8, 0, 6.283); ctx.moveTo(-12, 0); ctx.lineTo(-5, 0); ctx.moveTo(5, 0); ctx.lineTo(12, 0); ctx.moveTo(0, -12); ctx.lineTo(0, -5); ctx.moveTo(0, 5); ctx.lineTo(0, 12); ctx.stroke(); ctx.restore(); strikeIco(x + 15, y - 17, 9, 'fo', me.color, 1); }
     S.retAnim = any;
   }
   /* ---------- animações (v4.4): tween, zoom suave, deslizar de tropas, flashes, formigas ---------- */
@@ -680,7 +683,9 @@ const UI = (function(){
   window.addEventListener('resize', () => { resize(); clampView(); redraw(); });
 
   /* ---------- helpers ---------- */
-  function toast(msg, ms){ if (msg===undefined || msg===null || String(msg)==='') return; const t=$('#toast'); t.textContent=msg; t.classList.add('show'); clearTimeout(toast.t); toast.t=setTimeout(()=>t.classList.remove('show'), ms||3200); }
+  const escH = x => String(x).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+  const U2H = x => String(x).replace(/\[\[u:(\w+)\]\]/g, (m, t) => UNITS[t] ? UNITS[t].ico : '');   // tokens de unidade viram ícones SVG
+  function toast(msg, ms){ if (msg===undefined || msg===null || String(msg)==='') return; const t=$('#toast'); t.innerHTML = U2H(escH(msg)); t.classList.add('show'); clearTimeout(toast.t); toast.t=setTimeout(()=>t.classList.remove('show'), ms||3200); }
   const bar = (v, max, col) => `<div class="bar"><i style="width:${Math.max(0,Math.min(100,v/max*100))}%;${col?'background:'+col:''}"></i></div>`;
   const pc = v => (v*100).toFixed(1)+'%';
   const colStab = v => v>=60?'var(--ok)':v>=35?'var(--ac)':'var(--bad)';
@@ -734,7 +739,7 @@ const UI = (function(){
     const a = me(); if (!a) return ''; const R = RESOURCES[r], f = (a.flow||{})[r] || {p:0,c:0};
     const prod = BUILD_ORDER.filter(b => (BUILDINGS[b].prod && BUILDINGS[b].prod[r]) || (BUILDINGS[b].recipe && RECIPES[BUILDINGS[b].recipe].out[r]) || (BUILDINGS[b].power && r==='energia') || (BUILDINGS[b].res && (BUILDINGS[b].res===r || (BUILDINGS[b].res==='mineral' && MINERALS.includes(r))))).map(b => BUILDINGS[b].emo+' '+BUILDINGS[b].n);
     const cons = BUILD_ORDER.filter(b => (BUP[b] && BUP[b][r]) || (BUILDINGS[b].recipe && RECIPES[BUILDINGS[b].recipe].in[r]) || (BUILDINGS[b].power && BUILDINGS[b].power.in.includes(r))).map(b => BUILDINGS[b].emo+' '+BUILDINGS[b].n);
-    const users = [...UNIT_ORDER.filter(t => UNITS[t].mat && UNITS[t].mat[r]).map(t => UNITS[t].emo), ...MIS_ORDER.filter(m => MISSILES[m].mat[r]).map(m => MISSILES[m].emo)];
+    const users = [...UNIT_ORDER.filter(t => UNITS[t].mat && UNITS[t].mat[r]).map(t => UNITS[t].ico), ...MIS_ORDER.filter(m => MISSILES[m].mat[r]).map(m => MISSILES[m].emo)];
     const emb = Economy_embargoes(r);
     return `<b>${R.ico} ${R.n}</b> ${R.raw?'':'<span class="muted small">(industrial)</span>'}<div class="small">Estoque <b>${(a.res[r]||0).toFixed(1)}</b> · +${f.p.toFixed(1)} / −${f.c.toFixed(1)} por mês<br>Preço de mercado: ${fmt(G.mkt[r].p)} (base ${fmt(G.mkt[r].base)})${a.short&&a.short[r]?'<br><span class="bad">⚠ falta '+Math.round(a.short[r]*100)+'% da demanda</span>':''}</div>
       ${prod.length?`<div class="small ok">Produzido por: ${prod.join(', ')}</div>`:''}${cons.length?`<div class="small bad">Consumido por: ${cons.join(', ')}</div>`:''}${users.length?`<div class="small muted">Usado em: ${users.join(' ')}</div>`:''}<div class="small muted">Consumo base: população, bens, indústrias e tropas (combustível).${emb}</div>`;
@@ -1219,7 +1224,7 @@ const UI = (function(){
     const f = S.newsF || 'imp';
     const list = G.news.filter(n => f==='all' || (f==='head' ? (n.imp>=2 || (a && n.who.includes(a.id) && !n.minor)) : (n.imp>=1 || (a && n.who.includes(a.id) && !n.minor)))).slice(0, 160);
     let h = `<div class="row" style="flex-wrap:wrap">${[['head','🔥 Manchetes'],['imp','⭐ Importantes'],['all','📃 Tudo']].map(([k,n])=>`<button class="small ${f===k?'primary':''}" data-a="newsf" data-f="${k}">${n}</button>`).join('')}<span class="muted small">${list.length} item(ns)</span></div><div class="news">`;
-    list.forEach(n => { const mineN = a && n.who.includes(a.id); h += `<div class="${n.type} ${mineN?'mine':''} ${n.imp>=2?'imp2':''}"><span class="when">${MESES[n.m]}/${n.y}</span>${n.text}</div>`; });
+    list.forEach(n => { const mineN = a && n.who.includes(a.id); h += `<div class="${n.type} ${mineN?'mine':''} ${n.imp>=2?'imp2':''}"><span class="when">${MESES[n.m]}/${n.y}</span>${U2H(n.text)}</div>`; });
     return h + '</div>';
   }
 
@@ -1611,7 +1616,7 @@ const UI = (function(){
     const types = new Set(Object.keys(rep.att0).concat(Object.keys(rep.def0)));
     const row = (side0, side1) => [...types].filter(t => side0[t]).map(t => `<div>${UNITS[t].ico} ${UNITS[t].n}: ${side0[t]} → <b>${Math.max(0,side1[t]||0)}</b></div>`).join('') || '<div class="muted">—</div>';
     const res = rep.captured ? '<span class="ok">✔ Província conquistada!</span>' : rep.win ? '<span class="ok">✔ Vitória</span>' : '<span class="bad">✘ Os atacantes recuaram</span>';
-    modal(`${hero('battle')}<h2>⚔️ Relatório de batalha — ${Game.lname(rep.loc)}</h2><p>${res} · ${rep.rounds.length} rodada(s)${rep.bonus.firstA?' · ataque furtivo':''}${rep.bonus.firstD?' · emboscada furtiva':''} · defesa ×${rep.bonus.dbonus.toFixed(2)}${rep.bonus.amph<1?' · penalidade de desembarque':''}${rep.bonus.ter?' · terreno: '+TERRAIN[rep.bonus.ter].ico+' '+TERRAIN[rep.bonus.ter].n:''}${rep.bonus.cerco?' · defensores cercados (−15%)':''}${rep.bonus.sup&&rep.bonus.sup<1?' · linhas de suprimento esticadas (−8%)':''}</p>
+    modal(`${hero('battle')}<h2>⚔️ Relatório de batalha — ${Game.lname(rep.loc)}</h2><p>${U2H(res)} · ${rep.rounds.length} rodada(s)${rep.bonus.firstA?' · ataque furtivo':''}${rep.bonus.firstD?' · emboscada furtiva':''} · defesa ×${rep.bonus.dbonus.toFixed(2)}${rep.bonus.amph<1?' · penalidade de desembarque':''}${rep.bonus.ter?' · terreno: '+TERRAIN[rep.bonus.ter].ico+' '+TERRAIN[rep.bonus.ter].n:''}${rep.bonus.cerco?' · defensores cercados (−15%)':''}${rep.bonus.sup&&rep.bonus.sup<1?' · linhas de suprimento esticadas (−8%)':''}</p>
       <div class="grid"><div class="card"><div class="l">Atacante: ${Game.nm(rep.a)}</div>${row(rep.att0, rep.att1)}</div><div class="card"><div class="l">Defensor: ${rep.d?Game.nm(rep.d):'—'}</div>${row(rep.def0, rep.def1)}</div></div>
       <button class="choice" data-close="1">OK</button>`);
   }
@@ -1852,7 +1857,7 @@ const UI = (function(){
       <div class="dl">💰 Saldo do mês: <b class="${a.net>=0?'ok':'bad'}">${a.net>=0?'+':'−'}${fmt(Math.abs(a.net||0))}</b> · tesouro ${fmt(a.treasury)}</div>
       <div class="dl">📈 PIB ${d(a.c.gdp-snap.gdp, v=>fmt(v))} · ❤️ estabilidade ${d(a.stab-snap.stab, v=>v.toFixed(1))}</div>
       <div class="dl">🪖 Poder ${d(a.c.pts-snap.pts, v=>v.toFixed(1)+' pts')} · 📍 ${a.prov.length} províncias${a.prov.length!==snap.prov?' ('+(a.prov.length>snap.prov?'+':'')+(a.prov.length-snap.prov)+')':''}${Game.warsOf(a.id).length?' · ⚔️ '+Game.warsOf(a.id).length+' guerra(s)':''}</div>`;
-    if (mineN.length) h += `<div class="dn">${mineN.map(n => `<div class="${n.type}">${n.text}</div>`).join('')}</div>`;
+    if (mineN.length) h += `<div class="dn">${mineN.map(n => `<div class="${n.type}">${U2H(n.text)}</div>`).join('')}</div>`;
     if (pend) h += `<div class="dl gold">📨 ${pend} decisão(ões)/proposta(s) aguardando você.</div>`;
     h += `<div class="dl"><button class="small" data-dg="news">📰 Ver notícias</button></div>`;
     box.innerHTML = h; box.style.display = 'block'; clearTimeout(showDigest.t); showDigest.t = setTimeout(() => { box.style.display = 'none'; }, 16000);

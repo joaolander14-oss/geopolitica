@@ -328,7 +328,7 @@ const MIL = (function(){
     if (E_.isZone(loc)) defG.forEach(x => {}); // carga do defensor
     if (E_.isZone(loc)) GG.actors && [...new Set(defG.map(x=>x.o))].forEach(o => fixCargo(o, loc));
     const dnames = [...new Set(defG.map(x => E_.nm(x.o)))].join('/') || (isP ? E_.nm(L.o) : '—');
-    const lst = o => Object.entries(o).filter(e=>e[1]>0).map(([t,n])=>n+UNITS[t].emo).join(' ') || 'nada';
+    const lst = o => Object.entries(o).filter(e=>e[1]>0).map(([t,n])=>n+'[[u:'+t+']]').join(' ') || 'nada';
     let msg = `Batalha em ${E_.lname(loc)}: ${A.name} perdeu ${lst(attLost)}; ${dnames} perdeu ${lst(defLost)}.`;
     const oldName = oldOwner ? E_.nm(oldOwner) : '';
     // dano colateral a prédios
@@ -462,7 +462,7 @@ const MIL = (function(){
       const o = srcOk.find(s => !E_.isZone(s.from));
       if (o && rnd() < chance){ GG.cbq = GG.cbq || []; GG.cbq.push({by:dOwner, tg:o.from, vs:aid, turn:GG.turn}); cbMsg = ' 📡 O inimigo localizou suas baterias e deve revidar.'; }
     }
-    const lst = o => Object.entries(o).filter(e=>e[1]>0).map(([t,n])=>n+UNITS[t].emo).join(' ') || 'nada';
+    const lst = o => Object.entries(o).filter(e=>e[1]>0).map(([t,n])=>n+'[[u:'+t+']]').join(' ') || 'nada';
     const msg = `${opt.cb ? '📡 Contrabateria' : '💥 Bombardeio'} em ${E_.lname(target)}: inimigo perdeu ${lst(defLost)}; você perdeu ${lst(attLost)}.${f<1?' (munição limitou os disparos)':''} 🔥 Ataque por terra neste turno: +${Math.round(prep*100)}%.${foOn?' 🔭 Observador avançado reduziu as baixas.':''}${cbMsg}`;
     I_.log(msg, 'battle', [aid, L.o], GG.actors[aid].human<0 && !(GG.actors[L.o]&&GG.actors[L.o].human>=0));
     noteB(target, Object.values(attLost).reduce((s,v)=>s+v,0), kTot, 'a');
@@ -564,7 +564,7 @@ const MIL = (function(){
       let extra = '';
       if (!E_.isZone(target)){ if (M.bld && L.b.length && rnd() < M.bld){ const d = L.b.splice(Math.floor(rnd()*L.b.length),1)[0]; extra += ` Prédio destruído: ${BUILDINGS[d].n}.`; }
         if (M.gdp) L.gdp *= 1-M.gdp; }
-      const lst = Object.entries(kills).filter(e=>e[1]>0).map(([t,n])=>n+UNITS[t].emo).join(' ') || 'nenhuma unidade';
+      const lst = Object.entries(kills).filter(e=>e[1]>0).map(([t,n])=>n+'[[u:'+t+']]').join(' ') || 'nenhuma unidade';
       msg = `${M.emo} ${M.n} de ${A.name} atingiu ${E_.lname(target)}: destruiu ${lst}.${extra}`;
       I_.log(msg, 'battle', [aid, owner], A.human<0 && !(owner && GG.actors[owner] && GG.actors[owner].human>=0));
       noteB(target, 0, Object.values(kills).reduce((s,v)=>s+v,0), 'm');
