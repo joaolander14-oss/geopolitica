@@ -168,7 +168,8 @@ const MIL = (function(){
     list.forEach(x => I_.gTake(from, aid, x.t, x.n, true));
     if (['naval','amph','dock','shore'].includes(pl.mode) && pl.path) { const lost = mineHit(aid, list, pl.path); if (!list.some(x => x.n>0)) return {ok:true, msg:lost||'A frota inteira foi destruída por minas.'}; }
     list = list.filter(x => x.n > 0);
-    if (!pl.hostile){ list.forEach(x => I_.gAdd(to, aid, x.t, x.n, g().turn)); return {ok:true, msg: pl.mode==='dock'?'Frota atracada no porto.':pl.mode==='unload'?'Tropas desembarcadas.':pl.mode==='airlift'?'Tropas transportadas pelo ar.':'Unidades movidas.', mode:pl.mode}; }
+    if (!pl.hostile){ if (pl.mode==='airlift') noteS(aid, from, to, mapOf(list)); list.forEach(x => I_.gAdd(to, aid, x.t, x.n, g().turn)); return {ok:true, msg: pl.mode==='dock'?'Frota atracada no porto.':pl.mode==='unload'?'Tropas desembarcadas.':pl.mode==='airlift'?'Tropas transportadas pelo ar.':'Unidades movidas.', mode:pl.mode}; }
+    if (pl.mode==='air' || pl.mode==='para') noteS(aid, from, to, mapOf(list));
     const res = fight(aid, to, list, pl.mode, from);
     // sobreviventes
     const back = [];
@@ -342,7 +343,7 @@ const MIL = (function(){
     if (humanIn){ GG.reports = GG.reports || {}; [aid, ctx.defOwner, oldOwner].forEach(o => { if (o && GG.actors[o] && GG.actors[o].human>=0) GG.reports[o] = rep; }); }
     { const top = m => Object.keys(m).sort((x,y) => m[y]-m[x])[0] || 'inf', sm = m => Object.values(m).reduce((s,v)=>s+v,0);
       const aLs = sm(attLost), dLs = sm(defLost);
-      noteB(loc, aLs, dLs, 'b', captured, isP && (aLs || dLs) ? {ao:aid, do:oldOwner || ctx.defOwner, from:from && !E_.isZone(from) ? from : null, a0:sm(att), d0:sm(ctx.defMap), at:top(att), dt:top(ctx.defMap), am:Object.assign({}, att), dm:Object.assign({}, ctx.defMap), al:Object.assign({}, attLost), dl:Object.assign({}, defLost), rec:!!(captured && PM_c(loc)===aid), sc:1} : null); }
+      noteB(loc, aLs, dLs, 'b', captured, isP && (aLs || dLs) ? {ao:aid, do:oldOwner || ctx.defOwner, from:from && !E_.isZone(from) ? from : null, a0:sm(att), d0:sm(ctx.defMap), at:top(att), dt:top(ctx.defMap), am:Object.assign({}, att), dm:Object.assign({}, ctx.defMap), al:Object.assign({}, attLost), dl:Object.assign({}, defLost), rec:!!(captured && PM_c(loc)===aid), sc:Object.keys(att).some(t => UNITS[t].dom==='L') ? 1 : 0} : null); }
     if (captured) L.pr = null;
     else if (isP && ctx.prOwnerHostile && (mode==='land' || mode==='amph' || mode==='para') && from && !E_.isZone(from)){
       const dT = Object.values(ctx.defMap).reduce((s,v)=>s+v,0) || 1, kT = Object.values(defLost).reduce((s,v)=>s+v,0), aT = Object.values(att).reduce((s,v)=>s+v,0) || 1, aL = Object.values(attLost).reduce((s,v)=>s+v,0);
@@ -429,6 +430,7 @@ const MIL = (function(){
     if (f < .2) return {ok:false, msg:'Munição insuficiente: faltam '+Object.keys(nd).filter(r => (A.res[r]||0) < nd[r]*.2).join(', ')+' (aço/combustível). Produza ou compre no mercado.'};
     if (f < 1) src.forEach(s => { s.list = s.list.map(x => AMMO[x.t] ? {t:x.t, n:Math.floor(x.n*f)} : x).filter(x => x.n > 0); });
     const srcOk = src.filter(s => s.list.length); nd = ammoNeed(srcOk); ECO.consume(A, nd);
+    srcOk.forEach(s => noteS(aid, s.from, target, mapOf(s.list)));
     const L = E_.LOC(target); const defG = L.g.filter(x => x.n>0 && E_.atWar(aid, x.o));
     const att = {}; srcOk.forEach(s => s.list.forEach(x => att[x.t] = (att[x.t]||0)+x.n));
     const counter = defG.filter(x => UNITS[x.t].bomb);
@@ -467,6 +469,8 @@ const MIL = (function(){
     return {ok:true, msg};
   }
   const PM_c = id => Game.PM[id] ? Game.PM[id].c : null;
+  const mapOf = list => { const m = {}; list.forEach(x => m[x.t] = (m[x.t]||0) + x.n); return m; };
+  function noteS(aid, from, to, ty){ noteB(to, 0, 0, 's', false, {ao:aid, from, ty, do:(g().prov[to]||{}).o}); }   // evento só visual: animação do ataque por tipo
   function noteB(loc, aL, dL, kind, cap, extra){
     const GG = g(); GG.bq = GG.bq || []; GG.bseq = (GG.bseq||0) + 1;
     GG.bq.push(Object.assign({id:GG.bseq, loc, a:aL||0, d:dL||0, k:kind||'b', cap:!!cap}, extra || {})); if (GG.bq.length > 40) GG.bq.shift();
