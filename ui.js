@@ -1043,13 +1043,28 @@ const UI = (function(){
   }
 
   /* ----- Pesquisa: 3 trilhas com árvore clicável ----- */
+  function researchShareHtml(a){
+    const partners = Game.alliesOf(a.id).concat(G.tr.filter(x => x.t==='trade' && (x.a===a.id || x.b===a.id)).map(x => x.a===a.id ? x.b : x.a)).filter((v,i,r) => r.indexOf(v)===i && G.actors[v] && !G.actors[v].out);
+    const pacts = a.rpact || [];
+    let h = `<h3>🤝 Compartilhamento de pesquisa</h3><div class="card"><div class="small muted">Pacto de pesquisa (aliança ou comércio, até 3): cada parceiro soma 12% do ritmo do outro. Entre aliados ou parceiros de pacto você pode <b>presentear uma tecnologia</b> (recesso de 6 meses). Espionagem também rouba pontos e, às vezes, tecnologias.</div>`;
+    if (!partners.length) h += '<div class="small muted">Nenhum aliado ou parceiro comercial disponível.</div>';
+    partners.forEach(id => { const X = G.actors[id], inP = pacts.includes(id), gifts = TECHS.filter(T => a.techs && a.techs[T.id] && !Game.techErr(X, T));
+      h += `<div class="row small" style="margin-top:4px;gap:6px;flex-wrap:wrap"><span class="grow"><b>${X.name}</b> · ${Object.keys(X.techs||{}).length} tec.${inP ? ' · <span class="ok">pacto ativo</span>' : ''}</span>
+        <button class="btn sm" data-a="rpact" data-id="${id}" data-on="${inP?0:1}">${inP ? 'Encerrar pacto' : 'Pacto de pesquisa'}</button>
+        ${gifts.length ? `<select id="sh_${id}" class="sm">${gifts.map(T => `<option value="${T.id}">${T.n}</option>`).join('')}</select><button class="btn sm" data-a="rshare" data-id="${id}">Compartilhar</button>` : '<span class="muted">nada a oferecer</span>'}</div>`; });
+    return h + '</div>';
+  }
   function tabPesquisa(a){
-    const gain = Game.rpGain(a), tgt = a.rtarget ? TECHBY[a.rtarget] : null, have = a.rp || 0;
-    let h = `<div class="grid"><div class="card"><div class="l">Pontos de pesquisa</div><div class="v">${Math.round(have)}</div><div class="small muted">+${gain.toFixed(1)} por mês (orçamento ${tenths(a.bud.tech)})</div></div>
-      <div class="card"><div class="l">Nível científico</div><div class="v">${a.tech.toFixed(2)}</div><div class="small muted">encarece a pesquisa em +${Math.round((.8+.08*a.tech-1)*100)}%; quem libera unidades e prédios é a árvore</div></div></div>
-    <div class="card" style="margin:6px 0">${tgt ? `<div class="small">🔬 Pesquisando: <b>${tgt.ico} ${tgt.n}</b> — ${Math.round(have)}/${Game.techCostFor(a,tgt)} pontos</div>${bar(Math.min(have, Game.techCostFor(a,tgt)), Game.techCostFor(a,tgt), '#5db3c9')}<div class="small muted">Conclui em ~${Math.max(0, Math.ceil((Game.techCostFor(a,tgt)-have)/Math.max(.1,gain)))} meses.</div>` : '<div class="small gold">Nenhuma pesquisa em andamento — escolha uma tecnologia abaixo. Os pontos continuam acumulando.</div>'}
-      <div class="small muted">Os pontos vêm do orçamento de pesquisa (aba Economia). Quem desbloqueia unidades, prédios e mísseis é a árvore: cada nível de unidade exige uma quantidade de tecnologias concluídas (militar para tropas e mísseis, economia para prédios econômicos, ciência para governo e projetos). O nível científico geral só deixa a pesquisa mais cara.</div></div>`;
-    const NW = 150, NH = 78, GX = 46, GY = 12;
+    const gain = Game.rpGain(a), P = Game.rpParts(a), tgt = a.rtarget ? TECHBY[a.rtarget] : null, have = a.rp || 0;
+    const lagTxt = P.lag > 1.02 ? `<span class="ok">+${Math.round((P.lag-1)*100)}% por estar atrás da média</span>` : P.lag < .98 ? `<span class="gold">${Math.round((P.lag-1)*100)}% por liderar</span>` : 'na média mundial';
+    let h = `<div class="grid"><div class="card"><div class="l">Pontos de pesquisa</div><div class="v">${Math.round(have)}</div><div class="small muted">+${gain.toFixed(1)} por mês</div></div>
+      <div class="card"><div class="l">Tecnologias</div><div class="v">${P.own} <small>/ ${TECHS.length}</small></div><div class="small muted">média das potências: ${P.avg.toFixed(1)} · ${lagTxt}</div></div>
+      <div class="card"><div class="l">Nível científico</div><div class="v">${a.tech.toFixed(2)}</div><div class="small muted">custo base ×${(.8+.08*a.tech).toFixed(2)}; cada tecnologia que você já tem encarece as próximas em 5%</div></div></div>
+    <div class="card" style="margin:6px 0">${tgt ? `<div class="small">🔬 Pesquisando: <b>${tgt.ico} ${tgt.n}</b> — ${Math.round(have)}/${Game.techCostFor(a,tgt)} pontos</div>${bar(Math.min(have, Game.techCostFor(a,tgt)), Game.techCostFor(a,tgt), '#5db3c9')}` : '<div class="small gold">Escolha abaixo uma tecnologia para pesquisar.</div>'}
+      <div class="small muted">Ritmo: orçamento ${Math.round(P.base*10)/10} × ${P.lag.toFixed(2)} (defasagem)${P.pact ? ` + ${P.pact.toFixed(1)} dos pactos` : ''}. Quanto mais avançado você é, mais caro fica cada avanço; quem está atrás aprende mais rápido. Tecnologias que aliados e potências já dominam saem até 50% mais baratas.</div></div>
+    ${researchShareHtml(a)}
+    <div class="small muted">Cada tecnologia libera unidades, prédios e mísseis <b>e também melhora as unidades que você já tem</b> (veja o selo ⬆ em cada cartão).</div>`;
+    const NW = 150, NH = 92, GX = 46, GY = 12;
     TRACKS.forEach(tr => {
       const ts = TECHS.filter(t => t.trk===tr.id), pos = {}, used = {};
       ts.slice().sort((p,q) => p.era-q.era).forEach(T => {
@@ -1060,15 +1075,15 @@ const UI = (function(){
       });
       const minRow = Math.min(...Object.values(pos).map(p => p.row)), maxRow = Math.max(...Object.values(pos).map(p => p.row));
       const px = T => 30 + (T.era-1)*(NW+GX), py = T => 24 + (pos[T.id].row-minRow)*(NH+GY);
-      const Wd = 30 + 9*(NW+GX), Ht = 24 + (maxRow-minRow+1)*(NH+GY) + 6;
+      const Wd = 30 + 12*(NW+GX), Ht = 24 + (maxRow-minRow+1)*(NH+GY) + 6;
       const stateOf = T => (a.techs && a.techs[T.id]) ? 'done' : a.rtarget===T.id ? 'tgt' : Game.techErr(a, T) ? 'lock' : 'open';
       let lines = '', nodes = '', eras = '';
-      for (let e = 1; e <= 9; e++) eras += `<div class="tera" style="left:${30+(e-1)*(NW+GX)}px;width:${NW}px">Era ${e}</div>`;
+      for (let e = 1; e <= 12; e++) eras += `<div class='tera' style='left:${30+(e-1)*(NW+GX)}px;width:${NW}px'>${e}. ${ERAS[e].replace('Era ','').replace('da ','').replace('do ','')}</div>`;
       ts.forEach(T => { (T.req||[]).forEach(r => { const R = TECHBY[r], x1 = px(R)+NW, y1 = py(R)+NH/2, x2 = px(T), y2 = py(T)+NH/2, mx = (x1+x2)/2, st = stateOf(R)==='done' ? (stateOf(T)==='lock' ? 'ok' : 'on') : 'off';
         lines += `<path d="M${x1},${y1} C${mx},${y1} ${mx},${y2} ${x2},${y2}" class="tl ${st}"/>`; }); });
       ts.forEach(T => { const st = stateOf(T), err = st==='done' ? '' : Game.techErr(a, T);
-        nodes += `<div class="tnode2 ${st}" style="left:${px(T)}px;top:${py(T)}px;width:${NW}px;height:${NH}px" ${st==='open' ? `data-a="rtech" data-id="${T.id}"` : ''} title="${T.d}${err?' — '+err:''}">
-          <div class="tn">${st==='done'?'✔':st==='tgt'?'🔬':T.ico} ${T.n}</div><div class="small muted">${st==='done'?'concluída':Game.techCostFor(a,T)+' pts'}${T.grp?' · 🔀 escolha uma':''}</div><div class="small tdesc">${T.d}</div></div>`; });
+        nodes += `<div class="tnode2 ${st}" style="left:${px(T)}px;top:${py(T)}px;width:${NW}px;height:${NH}px" ${st==='open' ? `data-a="rtech" data-id="${T.id}"` : ''} title="${T.d}${T.ub?' — Melhora: '+ubText(T.ub):''}${err?' — '+err:''}">
+          <div class="tn">${st==='done'?'✔':st==='tgt'?'🔬':T.ico} ${T.n}</div><div class="small muted">${st==='done'?'concluída':Game.techCostFor(a,T)+' pts'}${T.grp?' · 🔀 escolha uma':''}</div><div class="small tdesc">${T.d}</div>${T.ub ? `<div class="small ok" style="font-size:10px">⬆ ${ubText(T.ub)}</div>` : ''}</div>`; });
       h += `<h3>${tr.ico} ${tr.n}</h3><div class="tscroll"><div class="tcanvas" style="width:${Wd}px;height:${Ht}px">${eras}<svg width="${Wd}" height="${Ht}" class="tsvg">${lines}</svg>${nodes}</div></div>`;
     });
     h += '<div class="small muted">↔ Role para os lados: as eras avançam para a direita, caminhos paralelos ficam lado a lado e as linhas ligam cada pré-requisito à tecnologia que ele libera. 🔀 = doutrinas excludentes (escolher uma bloqueia as outras).</div>';
@@ -1624,6 +1639,8 @@ const UI = (function(){
     switch (d.a){
       case 'sel': { const p = toProv(d.id); if (p){ S.sel = p; S.tab = 'prov'; if (S.k<5) focusOn(p, 1.4); renderAll(); } return; }
       case 'tab': S.tab = d.t; renderAll(); return;
+      case 'rpact': toast(Game.researchPact(a.id, d.id, d.on==='1').msg, 4500); break;
+      case 'rshare': { const sel = document.getElementById('sh_'+d.id); toast(Game.shareTech(a.id, d.id, sel ? sel.value : '').msg, 4500); break; }
       case 'rtech': toast(Game.setResearch(a.id, d.id).msg, 4000); break;
       case 'loan': toast(Game.takeLoan(a.id, d.l).msg, 5000); break;
       case 'uunit': { const inp = b.closest('.law').querySelector('[data-mv]'); toast(Game.upgradeUnits(a.id, S.sel, d.t, inp ? +inp.value : 0).msg, 4500); break; }

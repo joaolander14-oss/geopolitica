@@ -14,16 +14,18 @@ const MIL = (function(){
   function us(owner, t){
     const U = UNITS[t]; const A = g().actors[owner]; const D = A ? DOCTRINES[A.doc] : null;
     const o = {a:U.a.slice(), d:U.d.slice(), hp:U.hp, mv:U.mv, crit:U.crit||0, stealth:!!U.stealth};
-    if (!D) return o;
+    const mods = []; if (D) mods.push(D.u);
+    if (A && A.techs) for (const id in A.techs){ const T = TECHBY[id]; if (T && T.ub) mods.push(T.ub); }      // a árvore de pesquisa melhora as unidades
+    if (!mods.length) return o;
     const keys = [t, '*', '*'+U.dom]; if (U.stealth) keys.push('*stealth');
-    keys.forEach(k => { const m = D.u[k]; if (!m) return;
+    mods.forEach(Mo => keys.forEach(k => { const m = Mo[k]; if (!m) return;
       if (m.a){ for (let i=0;i<3;i++) if (o.a[i]>0) o.a[i] = Math.max(0, o.a[i]+m.a); }
       if (m.d){ for (let i=0;i<3;i++) if (o.d[i]>0) o.d[i] = Math.max(0, o.d[i]+m.d); }
       if (m.hp) o.hp = Math.max(1, o.hp+m.hp);
       if (m.mv){ if (U.dom==='A') o.mv = o.mv; else o.mv = Math.max(1, o.mv+m.mv); }
       if (m.mvp) o.mv = Math.round(o.mv*(1+m.mvp));
-      if (m.stealth) o.stealth = true; });
-    if (D.crit) o.crit += D.crit;
+      if (m.stealth) o.stealth = true; }));
+    if (D && D.crit) o.crit += D.crit;
     return o;
   }
   const domOf = t => UNITS[t].dom;

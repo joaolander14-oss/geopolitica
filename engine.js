@@ -401,8 +401,26 @@ const Game = (function(){
     return {ok:true, msg:`Projeto iniciado: ${W.n}, conclui em ${W.time} meses.`};
   }
   /* pesquisa: pontos acumulados pelo orçamento de pesquisa; o jogador escolhe a tecnologia-alvo */
-  const rpGain = a => (a.bud.tech||0)*100*GOVS[a.gov].tech;
-  const techCostFor = (a, T) => Math.round(techCost(T)*(.8 + .08*a.tech));      // o nível científico só encarece a pesquisa
+  /* pontos de pesquisa: quem está atrás evolui mais fácil (defasagem), quem lidera encontra cada avanço mais caro; difusão e pactos ajudam */
+  let _wt = {t:-1, avg:1, cnt:{}};
+  function worldTech(){
+    if (_wt.t === G.turn) return _wt;
+    const mj = majors().map(id => G.actors[id]).filter(x => x && x.techs), cnt = {}; let tot = 0;
+    mj.forEach(x => { tot += Object.keys(x.techs).length; Object.keys(x.techs).forEach(id => cnt[id] = (cnt[id]||0) + 1); });
+    _wt = {t:G.turn, avg:Math.max(1, tot/Math.max(1, mj.length)), cnt, n:Math.max(1, mj.length)}; return _wt;
+  }
+  const ownCount = a => Object.keys(a.techs||{}).length;
+  function lagFactor(a){ const W = worldTech(), rel = ownCount(a)/W.avg; return Math.max(.7, Math.min(1.6, 1 + (1-rel)*.55)); }
+  function pactBonus(a){ let b = 0; (a.rpact||[]).forEach(id => { const P = G.actors[id]; if (P) b += (P.bud.tech||0)*100*GOVS[P.gov].tech*.12; }); return b; }
+  const rpBase = a => (a.bud.tech||0)*100*GOVS[a.gov].tech;
+  const rpGain = a => rpBase(a)*lagFactor(a) + pactBonus(a);
+  function rpParts(a){ return {base:rpBase(a), lag:lagFactor(a), pact:pactBonus(a), total:rpGain(a), own:ownCount(a), avg:worldTech().avg}; }
+  function techCostFor(a, T){
+    const W = worldTech(), share = Math.min(1, ((W.cnt[T.id]||0) - ((a.techs && a.techs[T.id]) ? 1 : 0))/W.n);
+    let ally = 0; alliesOf(a.id).forEach(id => { const X = G.actors[id]; if (X && X.techs && X.techs[T.id]) ally += .05; });
+    const diff = Math.max(.5, 1 - .4*share - Math.min(.15, ally));                    // quanto mais gente já domina, mais barato
+    return Math.round(techCost(T)*(.8 + .08*a.tech)*(1 + .05*ownCount(a))*diff);      // o nível científico e o que você já sabe encarecem
+  }
   const techCount = (a, trk) => Object.keys(a.techs||{}).filter(id => TECHBY[id] && TECHBY[id].trk===trk).length;
   const techOK = (a, need, trk) => { need = Math.ceil(need); return need <= 1 || techCount(a, trk||'mil') >= need-1; };
   const techMsg = (need, trk) => `Exige ${Math.ceil(need)-1} tecnologias da árvore ${TRACKS.find(t => t.id===(trk||'mil')).n} (aba Pesquisa).`;
@@ -426,11 +444,35 @@ const Game = (function(){
     a.rtarget = id; return {ok:true, msg:`Pesquisando: ${T.n} (${techCostFor(a,T)} pontos; você tem ${Math.round(a.rp||0)}).`};
   }
   function researchStep(a){
-    a.techs = a.techs || {}; a.rp = (a.rp||0) + rpGain(a);
+    a.techs = a.techs || {}; { const gn = rpGain(a); a.rp = (a.rp||0) + gn; a.rpTot = (a.rpTot||0) + gn; }
+    if (a.rpact && a.rpact.length) a.rpact = a.rpact.filter(id => G.actors[id] && !G.actors[id].out && (hasTr('alliance', a.id, id) || hasTr('trade', a.id, id)));
     if (a.rtarget){ const T = TECHBY[a.rtarget];
       if (!T || techErr(a, T)) a.rtarget = null;
       else if (a.rp >= techCostFor(a,T)){ a.rp -= techCostFor(a,T); a.techs[T.id] = 1; a.rtarget = null;
         log(`🔬 ${a.name} concluiu a pesquisa: ${T.ico} ${T.n}.`, 'build', [a.id], a.human<0); } }
+  }
+  /* compartilhamento de pesquisa */
+  function researchPact(aid, to, on){
+    const a = G.actors[aid], b = G.actors[to]; if (!a || !b || a === b) return {ok:false, msg:'Parceiro inválido.'};
+    a.rpact = a.rpact || []; b.rpact = b.rpact || [];
+    if (!on){ a.rpact = a.rpact.filter(x => x !== to); b.rpact = b.rpact.filter(x => x !== aid); return {ok:true, msg:`Pacto de pesquisa com ${b.name} encerrado.`}; }
+    if (a.rpact.includes(to)) return {ok:false, msg:'Já existe um pacto com este país.'};
+    if (!hasTr('alliance', aid, to) && !hasTr('trade', aid, to)) return {ok:false, msg:'Exige aliança ou acordo comercial.'};
+    if (a.rpact.length >= 3 || b.rpact.length >= 3) return {ok:false, msg:'Cada país pode ter no máximo 3 pactos de pesquisa.'};
+    if (opinion(to, aid) < 10) return {ok:false, msg:`${b.name} não confia em você o bastante.`};
+    const cost = a.inc*.5; if (a.treasury < cost) return {ok:false, msg:`Custa ${fmt(cost)}.`};
+    a.treasury -= cost; a.rpact.push(to); b.rpact.push(aid); addOp(to, aid, 6); addOp(aid, to, 4);
+    return {ok:true, msg:`Pacto de pesquisa com ${b.name}: ambos ganham +12% do ritmo do outro.`};
+  }
+  function shareTech(aid, to, techId){
+    const a = G.actors[aid], b = G.actors[to], T = TECHBY[techId]; if (!a || !b || !T) return {ok:false, msg:'Inválido.'};
+    if (!(a.techs && a.techs[techId])) return {ok:false, msg:'Você não domina esta tecnologia.'};
+    if (!hasTr('alliance', aid, to) && !(a.rpact||[]).includes(to)) return {ok:false, msg:'Exige aliança ou pacto de pesquisa.'};
+    if ((a.cd.share||0) > 0) return {ok:false, msg:`Intercâmbio em recesso (${a.cd.share} meses).`};
+    const e = techErr(b, T); if (e) return {ok:false, msg:`${b.name} não pode receber: ${e}`};
+    b.techs[techId] = 1; if (b.rtarget === techId) b.rtarget = null; a.cd.share = 6; addOp(to, aid, 25);
+    log(`🔬 ${a.name} compartilhou ${T.ico} ${T.n} com ${b.name}.`, 'diplo', [aid, to], a.human<0 && b.human<0);
+    return {ok:true, msg:`${b.name} recebeu ${T.n}. Relações +25.`};
   }
   /* névoa de guerra: nível de informação que 'vid' tem sobre 'tid' (2 exata, 1 estimativa, 0 nada) */
   let _ic = {}, _icT = -1, _recon = {};
@@ -1050,7 +1092,7 @@ const Game = (function(){
     if (ok){
       switch(op){
         case 'propaganda': addOp(to,from,15); msg=`Propaganda eficaz: opinião de ${T.name} melhorou.`; break;
-        case 'espionar': { A.intelUntil = A.intelUntil || {}; A.intelUntil[to] = G.turn + 12; const g = Math.max(0, T.tech-A.tech); A.tech += g>0?.06:0; msg=`(Informações exatas sobre ${T.name} por 12 meses.) Relatório: ${T.name} tem ${Math.round(T.army)}k soldados, tecnologia ${T.tech.toFixed(1)}, tesouro ${fmt(T.treasury)}, estabilidade ${Math.round(T.stab)}.`; break; }
+        case 'espionar': { A.intelUntil = A.intelUntil || {}; A.intelUntil[to] = G.turn + 12; { A.rp = (A.rp||0) + rpGain(T)*2.5; const cand = TECHS.filter(x => T.techs && T.techs[x.id] && !techErr(A, x)); if (cand.length && rnd() < .3){ const st = pick(cand); A.techs[st.id] = 1; if (A.rtarget === st.id) A.rtarget = null; } } const g = Math.max(0, T.tech-A.tech); A.tech += g>0?.06:0; msg=`(Informações exatas sobre ${T.name} por 12 meses.) Relatório: ${T.name} tem ${Math.round(T.army)}k soldados, tecnologia ${T.tech.toFixed(1)}, tesouro ${fmt(T.treasury)}, estabilidade ${Math.round(T.stab)}.`; break; }
         case 'sabotar': T.prov.forEach(p => G.prov[p].gdp *= .97); T.treasury -= Math.max(0,T.treasury)*.08; msg=`Sabotagem bem-sucedida em ${T.name}: −3% do PIB.`; break;
         case 'protestos': T.stab -= 10; msg=`Protestos eclodem em ${T.name} (−10 estabilidade).`; break;
         case 'golpe': { const p = clamp(.08 + (55-T.stab)/120 + (GOVS[T.gov].lib<.3?.08:0) - (T.leaders.defesa.loyal-50)/400, .03, .6); if (rnd()<p){ coup(to, from); msg=`💥 O golpe derrubou o governo de ${T.name}!`; } else msg=`O golpe contra ${T.name} fracassou.`; break; }
@@ -1490,6 +1532,8 @@ const Game = (function(){
     if (a.treasury < 0){ tech *= .6; inv *= .7; }
     else if (a.treasury > c.inc*10 && a.stab>45) inv += .05;
     FISC.ai(a, atW);
+    if (rnd() < .02){ const al = alliesOf(a.id).map(id => G.actors[id]).filter(x => x && !x.out && !(a.rpact||[]).includes(x.id)); if (al.length) researchPact(a.id, pick(al).id, true); }
+    if (rnd() < .03 && !(a.cd.share > 0)){ const al = alliesOf(a.id).map(id => G.actors[id]).filter(x => x && !x.out); if (al.length){ const x = pick(al), c = TECHS.filter(T => a.techs && a.techs[T.id] && !techErr(x, T)); if (c.length) shareTech(a.id, x.id, pick(c).id); } }
     if (!a.rtarget && rnd() < .15){ const ok = TECHS.filter(T => techErr(a,T) === ''); if (ok.length) a.rtarget = pick(ok).id; }
     if (!a.projq && a.treasury > c.inc*30 && rnd() < .02){ const ok = Object.keys(WONDERS).filter(k => !(a.proj && a.proj[k]) && techOK(a, WONDERS[k].tech, 'sci')); if (ok.length) startProject(a.id, pick(ok)); }
     if (a.treasury < -c.inc*3 && !(a.cd.loan>0)) takeLoan(a.id, 'fmi');
@@ -1725,7 +1769,7 @@ const Game = (function(){
     fmt, fmtPop, clamp, nm, opinion, baseOp, mods, recalc, recalcAll, power, actorGdp, worldTotals, ctlProvs, ctlCountries, endingProgress, endingsFor, endingDef, checkEndings, randomGoalFor,
     diploEval, proposeTreaty, breakTreaty, sanction, liftSanction, sendAid, makeVassal, hasTr, alliesOf, atWar, warsOf, getAdj, reach,
     casusBelli, canDeclare, declareWar, answerCall, manualPeace, applyTerms, spyOp, SPY, nukeStrike, coupRisk,
-    intel, techCostFor, techCount, techOK, qualityIndex, setResearch, rpGain, techErr, takeLoan, upgradeUnits, upgradeUnitCost, mergeStacks, rush, setSpec, setAutoRef, startProject, lawChance, setLaw, changeGov, doAction, setBudget, fiscalPreset, setGoal, setAuto, loadState, applyPatch, ensurePool, appoint, swapRoles, refreshPool, fitScore, roleFx, ROLE_FIT, leaderName, titleOf, genLeader, eventInfo, resolveEvent, resolveTerms, pendingFor, acceptOffer, declineOffer,
+    researchPact, shareTech, rpParts, worldTech, intel, techCostFor, techCount, techOK, qualityIndex, setResearch, rpGain, techErr, takeLoan, upgradeUnits, upgradeUnitCost, mergeStacks, rush, setSpec, setAutoRef, startProject, lawChance, setLaw, changeGov, doAction, setBudget, fiscalPreset, setGoal, setAuto, loadState, applyPatch, ensurePool, appoint, swapRoles, refreshPool, fitScore, roleFx, ROLE_FIT, leaderName, titleOf, genLeader, eventInfo, resolveEvent, resolveTerms, pendingFor, acceptOffer, declineOffer,
     curActor, findPlayerActor, annex, secede, colorOf, log, tradeN, sanctionedBy, addOp, rnd,
     blv, canUpgrade, upgradeCost, upgradeBuilding, prospect, remFor, slotsOf, pmult, buildCost, canBuild, buildBuilding, demolish, trainCost, canTrain, trainUnit, disband, massBuild, planMove, moveTargets, moveUnits, gCount, isHostile, isFriendly, pdist, scan, transferProv, ppNow,
     unitAvail, unlockUnit, unlockCost, misAvail, misCost, canMakeMissile, makeMissile, unlockMissile, docCost, matFor,

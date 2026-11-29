@@ -41,7 +41,27 @@ const TECHS = [
   {id:'s6', trk:'sci', era:6, n:'Diplomacia cultural',       ico:'🎭', req:['s4'], fx:{dip:.1, est:1}, d:'+10% de diplomacia, +1 estabilidade.'},
   {id:'s7', trk:'sci', era:7, n:'Computação',                ico:'💻', req:['s5'], fx:{tech:.12, spydef:.05}, d:'+12% de pesquisa, contraespionagem.'},
   {id:'s8', trk:'sci', era:8, n:'Inteligência artificial',   ico:'🧠', req:['s7'], fx:{tech:.15, eco:.002}, d:'+15% de pesquisa, +0,2% de crescimento.'},
-  {id:'s9', trk:'sci', era:9, n:'Fronteira científica',      ico:'🚀', req:['s8','s6'], fx:{tech:.2}, d:'+20% de pesquisa.'}
+  {id:'s9', trk:'sci', era:9, n:'Fronteira científica',      ico:'🚀', req:['s8','s6'], fx:{tech:.2}, d:'+20% de pesquisa.'},
+  /* --- eras 10 a 12: o futuro --- */
+  {id:'m9',  trk:'mil', era:10, n:'Armas autônomas',          ico:'🤖', req:['m8'], fx:{mil:.08}, d:'+8% de poder militar; aeronaves mais resistentes.'},
+  {id:'m10', trk:'mil', era:11, n:'Combate multidomínio',     ico:'🌐', req:['m9'], atk:.05, def:.05, d:'+5% de ataque e defesa.'},
+  {id:'m11', trk:'mil', era:12, n:'Guerra de enxame',         ico:'🐝', req:['m10'], fx:{mil:.1}, d:'+10% de poder militar; todas as unidades mais fortes.'},
+  {id:'e10', trk:'eco', era:10, n:'Manufatura molecular',     ico:'⚛️', req:['e9'], fx:{prod:.1}, d:'+10% de produção.'},
+  {id:'e11', trk:'eco', era:11, n:'Energia abundante',        ico:'☀️', req:['e10'], fx:{eco:.004, prod:.05}, d:'+0,4% de crescimento, +5% de produção.'},
+  {id:'e12', trk:'eco', era:12, n:'Economia pós-trabalho',    ico:'🌍', req:['e11'], fx:{inc:.06, eco:.004}, d:'+6% de receita, +0,4% de crescimento.'},
+  {id:'s10', trk:'sci', era:10, n:'Computação quântica',      ico:'🧿', req:['s9'], fx:{tech:.25}, d:'+25% de pesquisa.'},
+  {id:'s11', trk:'sci', era:11, n:'Consciência sintética',    ico:'🧠', req:['s10'], fx:{tech:.3, dip:.1}, d:'+30% de pesquisa, +10% de diplomacia.'},
+  {id:'s12', trk:'sci', era:12, n:'Ciência universal',        ico:'✨', req:['s11'], fx:{tech:.35, appr:3}, d:'+35% de pesquisa, +3 aprovação.'}
 ];
+/* nomes das eras e melhorias que cada tecnologia dá às unidades (mesmo formato das doutrinas) */
+const ERAS = ['', 'Era Industrial','Era Mecanizada','Era da Guerra Total','Guerra Fria','Era Nuclear','Era Digital','Era da Informação','Era Autônoma','Era Quântica','Era Sintética','Era Pós-escassez','Era Universal'];
+const UB = {
+  m1:{inf:{a:1,d:1}, mil:{d:1}}, m2:{tnk:{mv:1}, mec:{mv:1}, apc:{mv:1}}, m3a:{tnk:{a:1}, mec:{a:1}}, m3b:{'*L':{d:1}}, m3c:{mil:{d:1,hp:1}, snp:{a:1}},
+  m4:{art:{a:1}, mlrs:{a:1}, spg:{a:1}}, m5a:{'*':{a:1}}, m5b:{'*L':{d:2}}, m5c:{mil:{a:1,d:1}, spc:{a:1}}, m6:{'*A':{a:1}, '*S':{d:1}},
+  m7a:{tel:{a:1}, '*A':{a:1}}, m7b:{aa:{d:2}, saa:{d:2}, adm:{d:1}}, m7c:{'*stealth':{a:1,d:1}}, m8:{'*':{a:1,d:1}}, m9:{'*A':{hp:1}}, m11:{'*':{a:1}}
+};
+TECHS.forEach(t => { if (UB[t.id]) t.ub = UB[t.id]; });
+const UB_LBL = {'*':'todas as unidades', '*L':'tropas terrestres', '*A':'aeronaves', '*S':'navios', '*stealth':'unidades furtivas'}, UB_ST = {a:'ataque', d:'defesa', hp:'vida', mv:'movimento'};
+const ubText = ub => !ub ? '' : Object.keys(ub).map(k => (UB_LBL[k] || (typeof UNITS !== 'undefined' && UNITS[k] ? UNITS[k].n : k)) + ' ' + Object.keys(ub[k]).map(s => (ub[k][s] > 0 ? '+' : '') + ub[k][s] + ' ' + (UB_ST[s] || s)).join(', ')).join(' · ');
 const TECHBY = {}; TECHS.forEach(t => TECHBY[t.id] = t);
 const techCost = T => 40 + 25*T.era;   // custo base; o nível científico do país encarece (Game.techCostFor)   // custo base; o nível científico do país encarece (Game.techCostFor)
