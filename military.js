@@ -343,7 +343,7 @@ const MIL = (function(){
     if (humanIn){ GG.reports = GG.reports || {}; [aid, ctx.defOwner, oldOwner].forEach(o => { if (o && GG.actors[o] && GG.actors[o].human>=0) GG.reports[o] = rep; }); }
     { const top = m => Object.keys(m).sort((x,y) => m[y]-m[x])[0] || 'inf', sm = m => Object.values(m).reduce((s,v)=>s+v,0);
       const aLs = sm(attLost), dLs = sm(defLost);
-      noteB(loc, aLs, dLs, 'b', captured, isP ? {ao:aid, do:oldOwner || ctx.defOwner, from:from && !E_.isZone(from) ? from : null, a0:sm(att), d0:sm(ctx.defMap), at:top(att), dt:top(ctx.defMap), am:Object.assign({}, att), dm:Object.assign({}, ctx.defMap), al:Object.assign({}, attLost), dl:Object.assign({}, defLost), rec:!!(captured && PM_c(loc)===aid), md:mode, sc:(aLs || dLs) && Object.keys(att).some(t => UNITS[t].dom==='L') ? 1 : 0} : null); }
+      noteB(loc, aLs, dLs, 'b', captured, isP ? {ao:aid, do:oldOwner || ctx.defOwner, from:from && !E_.isZone(from) ? from : null, a0:sm(att), d0:sm(ctx.defMap), at:top(att), dt:top(ctx.defMap), am:Object.assign({}, att), dm:Object.assign({}, ctx.defMap), al:Object.assign({}, attLost), dl:Object.assign({}, defLost), rec:!!(captured && PM_c(loc)===aid), md:mode, sc:(aLs || dLs) ? 1 : 0} : null); }
     if (captured) L.pr = null;
     else if (isP && ctx.prOwnerHostile && (mode==='land' || mode==='amph' || mode==='para') && from && !E_.isZone(from)){
       const dT = Object.values(ctx.defMap).reduce((s,v)=>s+v,0) || 1, kT = Object.values(defLost).reduce((s,v)=>s+v,0), aT = Object.values(att).reduce((s,v)=>s+v,0) || 1, aL = Object.values(attLost).reduce((s,v)=>s+v,0);
@@ -465,7 +465,8 @@ const MIL = (function(){
     const lst = o => Object.entries(o).filter(e=>e[1]>0).map(([t,n])=>n+'[[u:'+t+']]').join(' ') || 'nada';
     const msg = `${opt.cb ? '📡 Contrabateria' : '💥 Bombardeio'} em ${E_.lname(target)}: inimigo perdeu ${lst(defLost)}; você perdeu ${lst(attLost)}.${f<1?' (munição limitou os disparos)':''} 🔥 Ataque por terra neste turno: +${Math.round(prep*100)}%.${foOn?' 🔭 Observador avançado reduziu as baixas.':''}${cbMsg}`;
     I_.log(msg, 'battle', [aid, L.o], GG.actors[aid].human<0 && !(GG.actors[L.o]&&GG.actors[L.o].human>=0));
-    noteB(target, Object.values(attLost).reduce((s,v)=>s+v,0), kTot, 'a');
+    { const sm = m => Object.values(m).reduce((s,v)=>s+v,0), top = m => Object.keys(m).sort((x,y) => m[y]-m[x])[0] || 'inf', aLs2 = sm(attLost), fs = srcOk.find(s => !E_.isZone(s.from)) || srcOk[0];
+      noteB(target, aLs2, kTot, 'a', false, {ao:aid, do:dOwner, from:fs ? fs.from : null, a0:sm(att), d0:sm(defMapAll), am:Object.assign({}, att), dm:Object.assign({}, defMapAll), al:Object.assign({}, attLost), dl:Object.assign({}, defLost), at:top(att), dt:top(defMapAll), md:'bombard', sc:(kTot || aLs2) ? 1 : 0}); }
     return {ok:true, msg};
   }
   const PM_c = id => Game.PM[id] ? Game.PM[id].c : null;
@@ -542,10 +543,12 @@ const MIL = (function(){
     const L = E_.LOC(target); const owner = E_.isZone(target) ? null : L.o;
     if (M.nuke && owner && !E_.atWar(aid, owner) && E_.G.actors[owner]) I_.declareWar(aid, owner);
     if (la.t!=='silo' && la.t!=='bateria'){ const lg = E_.LOC(la.loc).g.find(x => x.o===aid && x.t===la.t); if (lg && !UNITS[la.t].dom!=='A') {} }
-    if (rnd() < interceptChance(aid, m, target)){ const msg = `🛡️ ${M.n} de ${A.name} foi interceptado sobre ${E_.lname(target)}.`; I_.log(msg, 'battle', [aid, owner], A.human<0 && !(owner && GG.actors[owner].human>=0)); return {ok:true, msg}; }
+    const mdef = {}; L.g.forEach(x => { if (E_.atWar(aid, x.o)) mdef[x.t] = (mdef[x.t]||0) + x.n; });
+    const mex = (kills, ic) => ({ao:aid, do:owner, from:la.loc, a0:0, d0:Object.values(mdef).reduce((s,v)=>s+v,0), am:{}, dm:Object.assign({}, mdef), al:{}, dl:kills || {}, mt:m, ic:!!ic, md:'missile', sc:1, at:'inf', dt:Object.keys(mdef)[0] || 'inf'});
+    if (rnd() < interceptChance(aid, m, target)){ noteB(target, 0, 0, 'm', false, mex({}, true)); const msg = `🛡️ ${M.n} de ${A.name} foi interceptado sobre ${E_.lname(target)}.`; I_.log(msg, 'battle', [aid, owner], A.human<0 && !(owner && GG.actors[owner].human>=0)); return {ok:true, msg}; }
     let msg;
     if (M.nuke){
-      L.g.forEach(x => { x.n = Math.floor(x.n*.25); }); L.g = L.g.filter(x => x.n>0);
+      const nk = {}; L.g.forEach(x => { const k0 = x.n; x.n = Math.floor(x.n*.25); if (E_.atWar(aid, x.o) || true) nk[x.t] = (nk[x.t]||0) + (k0 - x.n); }); L.g = L.g.filter(x => x.n>0); noteB(target, 0, Object.values(nk).reduce((s,v)=>s+v,0), 'm', false, Object.assign(mex(nk), {dm:Object.assign({}, nk), d0:Object.values(nk).reduce((s,v)=>s+v,0), dl:nk}));
       if (!E_.isZone(target)){ L.gdp *= .55; L.pop *= .8; L.b = L.b.filter(() => rnd()>.6);
         E_.PM[target].a.forEach(p => { GG.prov[p].gdp *= .92; GG.prov[p].pop *= .97; });
         const T = GG.actors[owner]; if (T){ T.stab -= 15; } }
@@ -567,7 +570,7 @@ const MIL = (function(){
       const lst = Object.entries(kills).filter(e=>e[1]>0).map(([t,n])=>n+'[[u:'+t+']]').join(' ') || 'nenhuma unidade';
       msg = `${M.emo} ${M.n} de ${A.name} atingiu ${E_.lname(target)}: destruiu ${lst}.${extra}`;
       I_.log(msg, 'battle', [aid, owner], A.human<0 && !(owner && GG.actors[owner] && GG.actors[owner].human>=0));
-      noteB(target, 0, Object.values(kills).reduce((s,v)=>s+v,0), 'm');
+      noteB(target, 0, Object.values(kills).reduce((s,v)=>s+v,0), 'm', false, mex(kills));
     }
     I_.setAdjDirty();
     return {ok:true, msg};

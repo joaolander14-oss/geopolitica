@@ -122,7 +122,7 @@ const UI = (function(){
     const rep = SCN.after.shift(); SCN.after = []; if (rep) showReportNow(rep); redraw();
   }
   const sumM = m => Object.values(m||{}).reduce((s,v)=>s+v,0);
-  function buildSide(side, m, lost){
+  function buildSide(side, m, lost, rg){
     const tot = sumM(m), lot = Math.max(1, Math.ceil(tot/22)), dots = [], info = {}, deadList = [];
     Object.keys(m).filter(t => m[t] > 0).forEach(t => {
       const lt = Math.min(m[t], (lost && lost[t]) || 0), partial = lt > 0 && lt < m[t]; let n = Math.max(1, Math.round(m[t]/lot)); if (partial) n = Math.max(2, n);
@@ -132,7 +132,7 @@ const UI = (function(){
       info[t] = {n0:m[t], lost:lt, dead:Math.min(dead, mine.length)};
     });
     dots.sort(() => Math.random()-.5).forEach((dt, i) => { dt.gap = .03 + (i/Math.max(1,dots.length))*.2 + Math.random()*.03; });
-    deadList.sort(() => Math.random()-.5).forEach((dt, j) => { dt.die = .2 + .42*((j + Math.random()*.9)/Math.max(1, deadList.length)); });
+    deadList.sort(() => Math.random()-.5).forEach((dt, j) => { dt.die = (rg ? .1 : .2) + (rg ? .46 : .42)*((j + Math.random()*.9)/Math.max(1, deadList.length)); });
     return {dots, info};
   }
   function nextScene(){
@@ -143,12 +143,16 @@ const UI = (function(){
     const dx = x1-x0, dy = y1-y0, len = Math.hypot(dx,dy) || 6, ux = dx/len, uy = dy/len;
     const sx0 = x0 + ux*len*.2, sy0 = y0 + uy*len*.2, L = len*1.35;
     const am = e.am || {[e.at||'inf']:e.a0}, dm = e.dm || {[e.dt||'inf']:e.d0};
-    const sA = buildSide('a', am, e.al), sD = buildSide('d', dm, e.dl);
+    const ranged = e.k !== 'b' || !Object.keys(am).some(t => UNITS[t] && UNITS[t].dom === 'L');
+    const sA = buildSide('a', am, e.al, ranged), sD = buildSide('d', dm, e.dl, ranged);
     const rr = (e.d/Math.max(1,e.d0)) - (e.a/Math.max(1,e.a0)), pf = e.cap ? .98 : .38 + Math.max(-.35, Math.min(.35, rr))*.7;
     const Ao = G.actors[e.ao], Do = G.actors[e.do];
     SCN.cur = {e, t0:performance.now(), dots:sA.dots.concat(sD.dots), info:{a:sA.info, d:sD.info}, disp:{a:Object.assign({}, am), d:Object.assign({}, dm)}, sx0, sy0, ux, uy, L, w:len*.4, ang:Math.atan2(uy,ux), pf, cap:e.cap, rec:e.rec,
-      oldCol: ownerColor(e.do, me0), newCol: ownerColor(e.ao, me0), ca: Ao ? Ao.color : '#ff6b5e', cd: Do ? Do.color : '#6fa8ff', capSet:0, hudKey:''};
-    $('#cineCap').textContent = `⚔️ ${Ao ? Ao.name : '?'} ataca ${PM[e.loc].n}`;
+      oldCol: ownerColor(e.do, me0), newCol: ownerColor(e.ao, me0), ca: Ao ? Ao.color : '#ff6b5e', cd: Do ? Do.color : '#6fa8ff', capSet:0, hudKey:'', ranged};
+    $('#cineCap').textContent = `${e.mt ? '🚀' : '⚔️'} ${Ao ? Ao.name : '?'} ataca ${PM[e.loc].n}`;
+    { const ty = {}; (e.sev || []).forEach(se => Object.keys(se.ty || {}).forEach(t => ty[t] = (ty[t]||0) + se.ty[t])); if (e.k === 'b' && !(e.sev && e.sev.length)) Object.keys(am).forEach(t => { if (UNITS[t] && UNITS[t].dom === 'A') ty[t] = am[t]; });
+      const t00 = performance.now() + 250; if (Object.keys(ty).length){ const ee = {loc:e.loc, from:(e.sev && e.sev[0] && e.sev[0].from) || e.from, ao:e.ao, ty}, st = buildStrike(ee); if (st){ st.e = ee; st.sl = st.list; st.t0 = t00; FX.list.push(st); } }
+      if (e.mt){ const nuke = e.mt === 'nuclear'; FX.list.push({k:'strike', e:{loc:e.loc, from:e.from, ao:e.ao, ty:{}}, ms:(nuke ? 3000 : 2000), sl:[{k:'missile', t:e.mt, n:1, delay:0, dur:(nuke ? 2700 : 1700), ic:e.ic}], t0:t00}); } }
     const k2 = Math.max(S.k, Math.min(70, S.W*.38/Math.max(len,1))); viewTo(k2, S.W/2 - x1*k2, S.H/2 - y1*k2);
   }
   /* tropas exibidas no território durante a cena (diminuem junto com os soldadinhos) */
@@ -162,7 +166,7 @@ const UI = (function(){
       sc.disp[sd][t] = i.dead ? Math.round(i.n0 - i.lost*Math.min(1, done/i.dead)) : i.n0; } });
     const key = JSON.stringify(sc.disp); if (key === sc.hudKey) return; sc.hudKey = key;
     const col = (sd) => { const m = sc.disp[sd], A = G.actors[sd === 'a' ? sc.e.ao : sc.e.do], tot = sumM(m);
-      return `<div class="chc" style="border-color:${A ? A.color : '#888'}"><div class="cht"><b>${A ? A.name : '?'}</b> <span class="muted small">${sd === 'a' ? 'atacante' : 'defensor'}</span> <b class="gold">${tot}</b></div>${Object.keys(m).filter(t => sc.info[sd][t]).map(t => `<span class="chu ${m[t] <= 0 ? 'dead' : ''}">${UNITS[t].ico} <b>${Math.max(0, m[t])}</b></span>`).join('')}</div>`; };
+      return `<div class="chc" style="border-color:${A ? A.color : '#888'}"><div class="cht"><b>${A ? A.name : '?'}</b> <span class="muted small">${sd === 'a' ? 'atacante' : 'defensor'}</span> <b class="gold">${tot}</b></div>${sd === 'a' && sc.e.mt ? `<span class="chu">${MISSILES[sc.e.mt].ico} <b>${sc.e.ic ? 'interceptado' : 1}</b></span>` : ''}${Object.keys(m).filter(t => sc.info[sd][t]).map(t => `<span class="chu ${m[t] <= 0 ? 'dead' : ''}">${UNITS[t].ico} <b>${Math.max(0, m[t])}</b></span>`).join('')}</div>`; };
     $('#cineHud').innerHTML = col('a') + col('d');
   }
   function drawScene(){
@@ -171,6 +175,7 @@ const UI = (function(){
     const ez = x => 1 - Math.pow(1 - Math.max(0, Math.min(1, x)), 3);
     let pl; if (f < .17) pl = .05 + .33*ez(f/.17); else if (f < .52) pl = .38 + (sc.pf-.38)*ez((f-.17)/.35); else pl = sc.pf + ((sc.cap ? 1.05 : .25) - sc.pf)*ez((f-.52)/.28);
     pl = .22 + .75*pl;   // mapeia a linha para dentro da província
+    if (sc.ranged) pl = .5;
     ctx.save(); ctx.setTransform(d*k,0,0,d*k,d*S.tx,d*S.ty); ctx.clip(path);
     if (S.mode === 'politico'){ ctx.fillStyle = sc.oldCol; ctx.fillRect(-1e4,-1e4,2e4,2e4);
       if (sc.cap && f > .17){ ctx.save(); ctx.translate(sc.sx0, sc.sy0); ctx.rotate(sc.ang); ctx.globalAlpha = .95; ctx.fillStyle = sc.newCol; ctx.fillRect(-1e4, -1e4, 1e4 + pl*sc.L, 2e4); ctx.restore(); } }
@@ -180,6 +185,7 @@ const UI = (function(){
     const P = p => ({x:(sc.sx0 + sc.ux*sc.L*p)*k + S.tx, y:(sc.sy0 + sc.uy*sc.L*p)*k + S.ty}), vx = -sc.uy, vy = sc.ux;
     const c0 = P(pl), c0x = c0.x, c0y = c0.y;
     sc.dots.forEach(dt => {
+      if (sc.ranged && dt.side === 'a') return;
       const kg = LANDK[dt.t]; let gp = dt.gap*(kg === 'tank' || kg === 'heavy' ? 1.35 : kg === 'cavalry' ? .7 : 1) + (kg === 'sniper' ? .22 : 0);
       let p = dt.side === 'a' ? pl - gp : pl + gp; if (!sc.cap && f > .52 && dt.side === 'a') p -= .3*ez((f-.52)/.28);
       p = Math.max(-.2, Math.min(1.05, p)); const c = P(p), wob = Math.sin(t/260 + dt.ph)*.05, o = (dt.off + wob)*sc.w*k;
@@ -209,9 +215,10 @@ const UI = (function(){
         else if (kd === 'mech'){ strikeIco(x + 8*dir, y + 6, 7, 'inf', dt.side === 'a' ? sc.ca : sc.cd, al); strikeIco(x + 8*dir, y - 6, 7, 'inf', dt.side === 'a' ? sc.ca : sc.cd, al); }
       }
       if (kd === 'aura'){ const r = ((t + ph) % 1200)/1200; ctx.globalAlpha = (1-r)*.7*al; ctx.strokeStyle = '#ffd400'; ctx.beginPath(); ctx.arc(x, y, 9 + r*26, 0, 6.283); ctx.stroke(); } });
-    ctx.globalAlpha = 1; ctx.strokeStyle = sc.rec ? '#ffd400' : '#ff6b5e'; ctx.lineWidth = 2.4; ctx.setLineDash([6,4]); ctx.lineDashOffset = -(t/60)%10;
+    ctx.globalAlpha = sc.ranged ? 0 : 1; ctx.strokeStyle = sc.rec ? '#ffd400' : '#ff6b5e'; ctx.lineWidth = 2.4; ctx.setLineDash([6,4]); ctx.lineDashOffset = -(t/60)%10;
     ctx.beginPath(); ctx.moveTo(c0.x + vx*sc.w*k*1.4, c0.y + vy*sc.w*k*1.4); ctx.lineTo(c0.x - vx*sc.w*k*1.4, c0.y - vy*sc.w*k*1.4); ctx.stroke(); ctx.setLineDash([]); ctx.restore();
-    if (f > .55 && !sc.capSet){ sc.capSet = 1; const nm = PM[e.loc].n; $('#cineCap').textContent = sc.cap ? (sc.rec ? `🚩 Reconquista de ${nm}!` : `🚩 ${nm} tomada!`) : (e.d/Math.max(1,e.d0) > e.a/Math.max(1,e.a0) ? '⚔️ Defesa abalada, mas a província resiste' : '🛡️ Ataque repelido'); }
+    if (f > .55 && !sc.capSet && sc.ranged){ sc.capSet = 1; const nm = PM[e.loc].n, Do2 = G.actors[e.do], Ao2 = G.actors[e.ao]; $('#cineCap').textContent = `🏁 ${nm}: ${Do2 ? Do2.name : 'inimigo'} perdeu ${e.d||0} unidade(s)${e.a ? ' · '+(Ao2 ? Ao2.name : 'atacante')+' perdeu '+e.a : ''}${e.ic ? ' · míssil interceptado' : ''}`; }
+    else if (f > .55 && !sc.capSet){ sc.capSet = 1; const nm = PM[e.loc].n; $('#cineCap').textContent = sc.cap ? (sc.rec ? `🚩 Reconquista de ${nm}!` : `🚩 ${nm} tomada!`) : (e.d/Math.max(1,e.d0) > e.a/Math.max(1,e.a0) ? '⚔️ Defesa abalada, mas a província resiste' : '🛡️ Ataque repelido'); }
   }
   $('#cineOff').checked = SCN.off; $('#cineSkip').onclick = () => endCine();
   $('#cineOff').onchange = e => { SCN.off = e.target.checked; localStorage.setItem('geo_cine', SCN.off ? '0' : '1'); if (SCN.off) endCine(); };
@@ -357,6 +364,21 @@ const UI = (function(){
       ctx.save(); ctx.strokeStyle = '#ffd400'; ctx.lineWidth = 1.6; for (let k = 0; k < 2; k++){ const r = ((tt + k*600) % 1200)/1200; ctx.globalAlpha = (1-r)*.7*fade; ctx.beginPath(); ctx.arc(x, y, 10 + r*34, 0, 6.283); ctx.stroke(); }
       ctx.fillStyle = '#ffd400'; ctx.globalAlpha = .8*fade; for (let k = 0; k < 3; k++){ const r = ((tt/9 + k*18) % 40); ctx.beginPath(); ctx.moveTo(x - 4 + (k-1)*10, y - 12 - r); ctx.lineTo(x + (k-1)*10, y - 17 - r); ctx.lineTo(x + 4 + (k-1)*10, y - 12 - r); ctx.fill(); } ctx.restore(); }
   });
+  STRK.missile = function(s, A, B, p, tt, col){
+    const nuke = s.t === 'nuclear', fast = s.t === 'hiper', low = s.t === 'cruzeiro' || s.t === 'antinavio', hi = s.t === 'icbm' || s.t === 'balistico', d = Math.hypot(B.x-A.x, B.y-A.y);
+    const h = low ? 10 : hi ? Math.max(130, d*.7) : Math.max(80, d*.45), flyEnd = nuke ? .72 : .66, stop = s.ic ? .6 : 1;
+    const q = Math.min(stop, Math.min(1, p/flyEnd)), qq = fast ? Math.pow(q, .55) : q;
+    if (p < flyEnd || (s.ic && q < stop)){
+      const P = arcPt(A, B, qq, h), P0 = arcPt(A, B, Math.max(0, qq-.03), h), ang = Math.atan2(P.y-P0.y, P.x-P0.x);
+      ctx.save(); for (let k = 1; k <= 10; k++){ const Q = arcPt(A, B, Math.max(0, qq - k*.018), h); ctx.globalAlpha = (1 - k/11)*.7; ctx.fillStyle = k < 4 ? (fast ? '#bfe0ff' : '#ffb347') : 'rgba(190,190,190,.8)'; ctx.beginPath(); ctx.arc(Q.x, Q.y, (nuke ? 3.5 : 2.4) - k*.12, 0, 6.283); ctx.fill(); }
+      ctx.globalAlpha = 1; ctx.translate(P.x, P.y); ctx.rotate(ang); ctx.fillStyle = nuke ? '#ffe9a0' : '#ffffff'; ctx.beginPath(); ctx.moveTo(7, 0); ctx.lineTo(-5, -2.8); ctx.lineTo(-3, 0); ctx.lineTo(-5, 2.8); ctx.closePath(); ctx.fill();
+      if (fast){ ctx.strokeStyle = 'rgba(180,220,255,.6)'; ctx.beginPath(); ctx.moveTo(-6, -7); ctx.lineTo(8, 0); ctx.lineTo(-6, 7); ctx.stroke(); } ctx.restore();
+    }
+    if (s.ic && p >= flyEnd*.6/.66*.9){ const P = arcPt(A, B, stop, h), r = Math.min(1, (p - flyEnd*.9)/.3); if (r > 0){ burst(P.x, P.y, 30, Math.min(.99, r), '#7fd0ff'); ctx.save(); ctx.globalAlpha = (1-r)*.8; ctx.strokeStyle = '#7fd0ff'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(P.x, P.y - 4, 12 + r*26, Math.PI, 0); ctx.stroke(); ctx.restore(); } }
+    else if (p >= flyEnd){ const r = (p - flyEnd)/(1 - flyEnd);
+      if (nuke){ ctx.save(); ctx.globalAlpha = Math.max(0, .95 - r*.9); ctx.fillStyle = '#fffbe0'; ctx.beginPath(); ctx.arc(B.x, B.y, 20 + r*150, 0, 6.283); ctx.fill(); ctx.globalAlpha = Math.max(0, .8 - r); ctx.strokeStyle = '#ffb347'; ctx.lineWidth = 4; ctx.beginPath(); ctx.arc(B.x, B.y, 30 + r*210, 0, 6.283); ctx.stroke(); ctx.restore(); burst(B.x, B.y - r*30, 60, Math.min(.99, r), '#ff5a2a'); }
+      else burst(B.x, B.y, hi ? 40 : 30, Math.min(.99, r*1.2), s.t === 'scorcher' ? '#ffd24a' : '#ff6a3a'); }
+  };
   function drawStrikes(sx, sy){
     const t = performance.now(), me = Game.curActor();
     for (const f of FX.list){ if (f.k !== 'strike') continue; const e = f.e, A = {x:sx(e.from || e.loc), y:sy(e.from || e.loc)}, B = {x:sx(e.loc), y:sy(e.loc)}; if (!e.from || e.from === e.loc){ A.x -= 80; A.y -= 50; } if (Math.max(A.x, B.x) < -80 || Math.min(A.x, B.x) > S.W + 80 || Math.max(A.y, B.y) < -80 || Math.min(A.y, B.y) > S.H + 80) continue;
@@ -406,13 +428,17 @@ const UI = (function(){
       Object.values(moves).filter(m => visibleLoc(m.from) || visibleLoc(m.to)).slice(0, 50).forEach(m => FX.list.push(Object.assign({k:'slide', t0, ms:750}, m)));
     }
     lastSnap = ns;
+    const pend = {}, strikeOk = e => !SCN.off && !S.auto && ((me0 && (e.ao === me0.id || e.do === me0.id)) || visibleLoc(e.loc)) && FX.list.filter(f => f.k === 'strike').length < 8;
+    const pushStrike = (ee) => { const st = buildStrike(ee); if (st){ st.e = ee; st.sl = st.list; st.t0 = t0; FX.list.push(st); } };
     (G.bq || []).forEach(e => { if (e.id <= seenB) return;
-      if (e.k === 's'){ if (!SCN.off && !S.auto && ((me0 && (e.ao === me0.id || e.do === me0.id)) || visibleLoc(e.loc)) && FX.list.filter(f => f.k==='strike').length < 8){ const st = buildStrike(e); if (st){ st.e = e; st.sl = st.list; st.t0 = t0; FX.list.push(st); } } return; } let sceneOn = false; if (e.sc && e.k === 'b' && sceneWanted(e, me0) && enqueueScene(e)) sceneOn = true;
-      if (e.k === 'b' && e.am && e.md !== 'air' && e.md !== 'para' && !SCN.off && !S.auto && ((me0 && (e.ao === me0.id || e.do === me0.id)) || visibleLoc(e.loc)) && FX.list.filter(f => f.k === 'strike').length < 8){
-        const ty = {}; Object.keys(e.am).forEach(t => { if (!sceneOn || (UNITS[t] && UNITS[t].dom === 'A')) ty[t] = e.am[t]; });
-        if (Object.keys(ty).length){ const ee = Object.assign({}, e, {ty}), st = buildStrike(ee); if (st){ st.e = ee; st.sl = st.list; st.t0 = t0; FX.list.push(st); } } }
+      if (e.k === 's'){ (pend[e.loc] = pend[e.loc] || []).push(e); return; }
+      let sceneOn = false;
+      if (e.sc && (e.k === 'b' || e.k === 'a' || e.k === 'm') && sceneWanted(e, me0)){ e.sev = pend[e.loc] || []; delete pend[e.loc]; sceneOn = enqueueScene(e); if (!sceneOn && e.sev.length){ e.sev.forEach(se => { if (strikeOk(se)) pushStrike(se); }); } }
+      if (!sceneOn && e.k === 'b' && e.am && e.md !== 'air' && e.md !== 'para' && strikeOk(e)){ const ty = Object.assign({}, e.am); if (Object.keys(ty).length) pushStrike(Object.assign({}, e, {ty})); }
       if (sceneOn) return;
-      if (FX.list.length < 140) FX.list.push({k:'flash', t0, ms:1500, loc:e.loc, a:e.a, d:e.d, kind:e.k, cap:e.cap}); }); seenB = G.bseq || seenB;
+      if (FX.list.length < 140) FX.list.push({k:'flash', t0, ms:1500, loc:e.loc, a:e.a, d:e.d, kind:e.k, cap:e.cap}); });
+    for (const loc in pend) pend[loc].forEach(se => { if (strikeOk(se)) pushStrike(se); });
+    seenB = G.bseq || seenB;
     if (me0){ const cur = {}; me0.prov.forEach(p => cur[p] = G.prov[p].b.length);
       if (lastBld && lastBld.id === me0.id){ for (const p in cur) if (lastBld.m[p] !== undefined && cur[p] > lastBld.m[p]) FX.list.push({k:'pulse', t0, ms:1500, loc:p}); }
       lastBld = {id:me0.id, m:cur}; }
