@@ -109,7 +109,7 @@ const UI = (function(){
     if (FX.list.length){ FX.list = FX.list.filter(f => t - f.t0 < f.ms); need = true; }
     if (S.vt){ const v = S.vt; S.k += (v.k-S.k)*.22; S.tx += (v.tx-S.tx)*.22; S.ty += (v.ty-S.ty)*.22;
       if (Math.abs(v.k-S.k) < .002*S.k && Math.abs(v.tx-S.tx) < .4 && Math.abs(v.ty-S.ty) < .4){ S.k = v.k; S.tx = v.tx; S.ty = v.ty; S.vt = null; } need = true; }
-    if ((S.move || S.mis || S.ordAnim) && t - FX.last > 45) need = true;
+    if ((S.move || S.mis || S.ordAnim || S.frontAnim) && t - FX.last > 45) need = true;
     return need;
   }
   function frame(){ if (G){ const a = stepAnim(); if (dirty || a){ dirty = false; FX.last = performance.now(); draw(); } } requestAnimationFrame(frame); }
@@ -227,6 +227,16 @@ const UI = (function(){
       for (const p of PROVS){ const o = G.prov[p.id].o; if (o!==me.id && Game.atWar(me.id,o)) ctx.stroke(ppaths[p.id]); }
       ctx.setLineDash([]);
     }
+    // linha de frente: pressão contínua dos atacantes dentro da província (pontos avançando)
+    { let any = false; const tnow = performance.now();
+      for (const p of PROVS){ const pr = G.prov[p.id].pr; if (!pr || pr.v < .05) continue; const A = G.actors[pr.o]; if (!A) continue; any = true;
+        const x0 = LX(pr.from), y0 = LY(pr.from), tx = LX(p.id), ty = LY(p.id), R = Math.hypot(tx-x0, ty-y0)*(.35+.85*pr.v) || 1;
+        ctx.save(); ctx.clip(ppaths[p.id]); ctx.globalAlpha = .4; ctx.fillStyle = A.color; ctx.beginPath(); ctx.arc(x0, y0, R, 0, 6.283); ctx.fill();
+        ctx.globalAlpha = .95; ctx.strokeStyle = '#fff'; ctx.lineWidth = 2/k; ctx.setLineDash([3/k, 4/k]); ctx.lineDashOffset = -(tnow/60)/k; ctx.beginPath(); ctx.arc(x0, y0, R, 0, 6.283); ctx.stroke(); ctx.setLineDash([]);
+        const ang = Math.atan2(ty-y0, tx-x0);
+        for (let i = 0; i < 9; i++){ const a2 = ang + (i-4)*.17, ph = ((tnow/900) + i*.37) % 1, rr = R - (1-ph)*R*.2; ctx.globalAlpha = 1 - ph*.6; ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(x0+Math.cos(a2)*rr, y0+Math.sin(a2)*rr, 1.7/k, 0, 6.283); ctx.fill(); }
+        ctx.restore(); }
+      S.frontAnim = any; }
     const tg = S.move ? S.move.tg : S.mis ? S.mis.tg : null;
     if (tg){
       for (const id in tg){ const kind = tg[id]; const c = kind==='attack' ? '#ff3b30' : '#35e07a';
@@ -645,14 +655,29 @@ const UI = (function(){
       <div class="card"><div class="l">Era (tecnologia)</div><div class="v">${a.tech.toFixed(2)}</div><div class="small muted">libera tecnologias das eras ≤ ${Math.floor(a.tech)}</div></div></div>
     <div class="card" style="margin:6px 0">${tgt ? `<div class="small">🔬 Pesquisando: <b>${tgt.ico} ${tgt.n}</b> — ${Math.round(have)}/${techCost(tgt)} pontos</div>${bar(Math.min(have, techCost(tgt)), techCost(tgt), '#5db3c9')}<div class="small muted">Conclui em ~${Math.max(0, Math.ceil((techCost(tgt)-have)/Math.max(.1,gain)))} meses.</div>` : '<div class="small gold">Nenhuma pesquisa em andamento — escolha uma tecnologia abaixo. Os pontos continuam acumulando.</div>'}
       <div class="small muted">Os pontos vêm do orçamento de pesquisa (aba Economia). As tecnologias da era atual são independentes do número de tecnologia geral, que continua subindo e liberando unidades e eras.</div></div>`;
+    const NW = 150, NH = 78, GX = 46, GY = 12;
     TRACKS.forEach(tr => {
-      h += `<h3>${tr.ico} ${tr.n}</h3><div class="tree">`;
-      for (let e = 1; e <= 9; e++){ const row = TECHS.filter(t => t.trk===tr.id && t.era===e); if (!row.length) continue;
-        h += `<div class="trow"><div class="era">${e}</div><div class="tnodes">${row.map(T => {
-          const done = a.techs && a.techs[T.id], err = done ? '' : Game.techErr(a, T), isT = a.rtarget===T.id;
-          const cls = done ? 'done' : isT ? 'tgt' : err ? 'lock' : 'open', reqn = (T.req||[]).map(r => TECHBY[r].n).join(' + ');
-          return `<div class="tnode ${cls}" ${err||done ? '' : `data-a="rtech" data-id="${T.id}"`} title="${T.d}${err?' — '+err:''}"><div class="tn">${done?'✔':isT?'🔬':T.ico} ${T.n}</div><div class="small muted">${done?'concluída':techCost(T)+' pts'}${T.grp?' · escolha uma':''}${reqn?' · ← '+reqn:''}</div><div class="small">${T.d}</div>${err&&!done?`<div class="small bad">${err}</div>`:''}</div>`; }).join('')}</div></div>`; }
-      h += `</div>`; });
+      const ts = TECHS.filter(t => t.trk===tr.id), pos = {}, used = {};
+      ts.slice().sort((p,q) => p.era-q.era).forEach(T => {
+        let want = T.req && T.req.length ? Math.round(T.req.reduce((s,r) => s + (pos[r] ? pos[r].row : 0), 0)/T.req.length) : 0;
+        const key = r => T.era+'|'+r; let row = want, step = 0;
+        while (used[key(row)]){ step++; row = want + (step%2 ? Math.ceil(step/2) : -Math.ceil(step/2)); if (row < 0) { row = want + step; } }
+        used[key(row)] = 1; pos[T.id] = {row, era:T.era};
+      });
+      const minRow = Math.min(...Object.values(pos).map(p => p.row)), maxRow = Math.max(...Object.values(pos).map(p => p.row));
+      const px = T => 30 + (T.era-1)*(NW+GX), py = T => 24 + (pos[T.id].row-minRow)*(NH+GY);
+      const Wd = 30 + 9*(NW+GX), Ht = 24 + (maxRow-minRow+1)*(NH+GY) + 6;
+      const stateOf = T => (a.techs && a.techs[T.id]) ? 'done' : a.rtarget===T.id ? 'tgt' : Game.techErr(a, T) ? 'lock' : 'open';
+      let lines = '', nodes = '', eras = '';
+      for (let e = 1; e <= 9; e++) eras += `<div class="tera" style="left:${30+(e-1)*(NW+GX)}px;width:${NW}px">Era ${e}</div>`;
+      ts.forEach(T => { (T.req||[]).forEach(r => { const R = TECHBY[r], x1 = px(R)+NW, y1 = py(R)+NH/2, x2 = px(T), y2 = py(T)+NH/2, mx = (x1+x2)/2, st = stateOf(R)==='done' ? (stateOf(T)==='lock' ? 'ok' : 'on') : 'off';
+        lines += `<path d="M${x1},${y1} C${mx},${y1} ${mx},${y2} ${x2},${y2}" class="tl ${st}"/>`; }); });
+      ts.forEach(T => { const st = stateOf(T), err = st==='done' ? '' : Game.techErr(a, T);
+        nodes += `<div class="tnode2 ${st}" style="left:${px(T)}px;top:${py(T)}px;width:${NW}px;height:${NH}px" ${st==='open' ? `data-a="rtech" data-id="${T.id}"` : ''} title="${T.d}${err?' — '+err:''}">
+          <div class="tn">${st==='done'?'✔':st==='tgt'?'🔬':T.ico} ${T.n}</div><div class="small muted">${st==='done'?'concluída':techCost(T)+' pts'}${T.grp?' · 🔀 escolha uma':''}</div><div class="small tdesc">${T.d}</div></div>`; });
+      h += `<h3>${tr.ico} ${tr.n}</h3><div class="tscroll"><div class="tcanvas" style="width:${Wd}px;height:${Ht}px">${eras}<svg width="${Wd}" height="${Ht}" class="tsvg">${lines}</svg>${nodes}</div></div>`;
+    });
+    h += '<div class="small muted">↔ Role para os lados: as eras avançam para a direita, caminhos paralelos ficam lado a lado e as linhas ligam cada pré-requisito à tecnologia que ele libera. 🔀 = doutrinas excludentes (escolher uma bloqueia as outras).</div>';
     return h;
   }
   /* ----- Visão geral estratégica ----- */
@@ -1124,6 +1149,7 @@ const UI = (function(){
       const pn = myG.filter(g => g.t==='pol').reduce((s,g)=>s+g.n,0), risk = a.stab < 30 ? 'alto' : a.stab < 45 ? 'médio' : 'baixo';
       h += `<div class="small ${a.stab<45?'bad':'muted'}">🏴 Território anexado: risco de secessão <b>${risk}</b>${pn?` · 👮 ${pn} policial(is) reduzem a revolta`:' · estacione 👮 polícia de ocupação para reduzir'}.</div>`; }
     const others = L.g.filter(g => !a || g.o!==a.id);
+    if (id[0]!=='@' && G.prov[id].pr){ const pr = G.prov[id].pr; h += `<div class="small ${a && pr.o===a.id ? 'ok' : 'bad'}">⚔️ Frente de batalha: <b>${Math.round(pr.v*100)}%</b> de pressão de ${Game.nm(pr.o)} (enfraquece a defesa em até 18% no próximo ataque; decai todo mês).</div>`; }
     if (myG.length){
       const byT = {}; myG.forEach(g => { byT[g.t] = byT[g.t]||{n:0, mov:0, ord:0}; byT[g.t].n += g.n; if (g.mv!==G.turn) byT[g.t].mov += g.n; if (g.to) byT[g.t].ord += g.n; });
       if (id[0]==='@'){ const cg = MIL.cargoAt(a.id, id); h += `<div class="small muted">Carga: ${cg.land}/${cg.capL} terrestres · ${cg.air}/${cg.capA} aeronaves.</div>`; }

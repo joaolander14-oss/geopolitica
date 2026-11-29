@@ -35,6 +35,7 @@ const UNITS = {
   spg: {n:'Artilharia autopropulsada', ico:'💢', dom:'L', a:[7,0,0], d:[2,0,0], hp:6, crit:.10, mv:2, pts:2, b:'blindados', tech:4, bomb:1, rng:3.5, sh:1.05, mat:{aco:1,pecas:1}, fuel:.03, d_:'Artilharia móvel: bombardeia e acompanha os blindados.'},
   saa: {n:'Antiaérea móvel',       ico:'🛰️', dom:'L', a:[2,9,0], d:[3,12,0], hp:7, crit:.05, mv:2, pts:3, b:'blindados', tech:5, mat:{aco:1,eletronicos:2}, fuel:.03, d_:'Antiaérea sobre esteiras: +9 contra aviões e anda 2 províncias.'},
   gdn: {n:'Guarda nacional',       ico:'🏛️', dom:'L', a:[2,0,0], d:[6,0,0], hp:7, crit:0, mv:1, pts:.7, b:'quartel', tech:2, d_:'Barata, excelente defensora de território.'},
+  fo:  {n:'Observador avançado',  ico:'🔭', dom:'L', a:[1,0,0], d:[2,0,0], hp:4, crit:.05, mv:2, pts:1.2, b:'quartel', tech:3, stealth:1, spot:1, mat:{eletronicos:1}, d_:'Dirige o fogo: a artilharia na mesma província ganha +1,5° de alcance, sofre menos baixas e é menos localizada pela contrabateria.'},
   cvy: {n:'Comboio logístico',    ico:'🚜', dom:'L', a:[0,0,0], d:[1,0,0], hp:4, crit:0, mv:2, pts:.9, b:'quartel', tech:2, logi:1, mat:{aco:1}, fuel:.02, d_:'Sem força de combate: reduz o custo e a perda de eficácia por distância da capital na província onde está.'},
   pol: {n:'Polícia de ocupação',  ico:'👮', dom:'L', a:[1,0,0], d:[2,0,0], hp:5, crit:0, mv:1, pts:.5, b:'quartel', tech:2, police:1, d_:'Barata. Reduz a revolta e o risco de secessão no território onde está estacionada.'},
   ewv: {n:'Guerra eletrônica',    ico:'📡', dom:'L', a:[0,2,0], d:[2,3,0], hp:5, crit:0, mv:2, pts:2.4, b:'blindados', tech:6, ew:1, mat:{aco:1,eletronicos:2,chips:1}, fuel:.03, d_:'Atrapalha mísseis (−12% de dano cada, até 3) e esconde suas unidades furtivas dos radares inimigos.'},
@@ -70,7 +71,7 @@ const UNITS = {
   ssn: {n:'Submarino nuclear de ataque', ico:'🌊', dom:'S', a:[0,0,10], d:[0,0,6], hp:8, crit:.10, mv:5, pts:6, b:'baseNaval', tech:7, stealth:1, launcher:1, mat:{aco:3,eletronicos:2,chips:1,titanio:1}, fuel:.05, d_:'Furtivo, rápido e mortal contra navios.'},
   genn:{n:'Almirante',           ico:'🧭', dom:'S', a:[1,1,1], d:[1,1,1], hp:6,  crit:0,   mv:4, pts:8,   b:'baseNaval', tech:5, rare:1, aura:.25, d_:'Raro. +25% para a frota na mesma batalha.'}
 };
-const UNIT_ORDER = ['gen','mil','inf','mar','mec','tnk','art','mlrs','aa','adm','tel','htk','spc','genb','kos','gur','leg','jun','spz','seal','irgc','snp','eng','par','apc','td','spg','saa','gdn','cvy','pol','ewv','amc','drn','kam','heli','ftr','int','stf','bmb','sbm','stl','mal','awc','atr','atk','cor','msw','tkr','min','sub','trn','frg','des','cru','bsh','car','lhd','ssn','ssbn','genn'];
+const UNIT_ORDER = ['gen','mil','inf','mar','mec','tnk','art','mlrs','aa','adm','tel','htk','spc','genb','kos','gur','leg','jun','spz','seal','irgc','snp','eng','par','apc','td','spg','saa','gdn','fo','cvy','pol','ewv','amc','drn','kam','heli','ftr','int','stf','bmb','sbm','stl','mal','awc','atr','atk','cor','msw','tkr','min','sub','trn','frg','des','cru','bsh','car','lhd','ssn','ssbn','genn'];
 const LANDT = UNIT_ORDER.filter(t => UNITS[t].dom==='L');
 const AIRT = UNIT_ORDER.filter(t => UNITS[t].dom==='A' && !['drn','awc','atr','atk'].includes(t)), SHIPT = UNIT_ORDER.filter(t => UNITS[t].dom==='S' && !['min','trn','genn','msw','tkr'].includes(t));
 /* ---- mísseis ---- */

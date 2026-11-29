@@ -277,9 +277,12 @@ const MIL = (function(){
     const sup = (from && !E_.isZone(from) && GG.prov[from] && !E_.isFriendly(aid, GG.prov[from].o) && !E_.atWar(aid, GG.prov[from].o)) ? .92 : (from && !E_.isZone(from) && GG.prov[from] && E_.atWar(aid, GG.prov[from].o) ? .92 : 1);
     tA *= sup*(1 + tb(aid,'atk'));
     if (from && !E_.isZone(from) && GG.actors[aid]){ const dc = E_.pdist(from, GG.actors[aid].capP); { const cvn = E_.LOC(from).g.filter(x => x.o===aid && x.t==='cvy').reduce((s,x)=>s+x.n,0); tA *= 1 - Math.min(.1, Math.max(0, dc-18)*.004)*Math.max(.2, 1-.25*cvn); } }   // linha de suprimento longa
-    if (isP && L.prep && L.prep.turn===GG.turn && L.prep.o===aid) tA *= 1 + L.prep.f;      // fogo preparatório
-    let cerco = false, tD2 = tD*(1 + (defGroups.length ? tb(defGroups[0].o,'def') : 0));
+    if (isP && L.prep && L.prep.turn===GG.turn && L.prep.o===aid) tA *= 1 + L.prep.f;
+    // (fogo preparatório acima)
+    let cerco = false, tD2 = tD;
     if (isP && defGroups.length && prOwnerHostile && E_.PM[loc].a.length && E_.PM[loc].a.every(n => { const o = GG.prov[n].o; return E_.atWar(defGroups[0].o, o); })){ tD2 = tD*.85; cerco = true; }
+    tD2 *= 1 + (defGroups.length ? tb(defGroups[0].o,'def') : 0);
+    if (isP && L.pr && L.pr.o===aid) tD2 *= 1 - .18*L.pr.v;       // pressão acumulada da frente enfraquece o defensor
     const vA = {}, vD = {}; for (const t in attMap) vA[t] = vet(aid, t);
     { const tot = {}, cnt = {}; defGroups.forEach(x => { tot[x.t] = (tot[x.t]||0) + vet(x.o, x.t)*x.n; cnt[x.t] = (cnt[x.t]||0) + x.n; }); for (const t in tot) vD[t] = tot[t]/cnt[t]; }
     const aura = (m, side) => { const o = {}; let best = 0, bestS = 0, tt = null;
@@ -338,6 +341,11 @@ const MIL = (function(){
     const rep = {loc, mode, a:aid, d:ctx.defOwner, att0:att, def0:ctx.defMap, att1:r.att, def1:r.def, rounds:r.rounds, captured, win, msg, turn:GG.turn, bonus:{dbonus:ctx.dbonus, amph:ctx.amph, firstA:ctx.firstA, firstD:ctx.firstD, ter:ctx.ter, cerco:ctx.cerco, sup:ctx.sup}};
     if (humanIn){ GG.reports = GG.reports || {}; [aid, ctx.defOwner, oldOwner].forEach(o => { if (o && GG.actors[o] && GG.actors[o].human>=0) GG.reports[o] = rep; }); }
     noteB(loc, Object.values(attLost).reduce((s,v)=>s+v,0), Object.values(defLost).reduce((s,v)=>s+v,0), 'b', captured);
+    if (captured) L.pr = null;
+    else if (isP && ctx.prOwnerHostile && (mode==='land' || mode==='amph' || mode==='para') && from && !E_.isZone(from)){
+      const dT = Object.values(ctx.defMap).reduce((s,v)=>s+v,0) || 1, kT = Object.values(defLost).reduce((s,v)=>s+v,0), aT = Object.values(att).reduce((s,v)=>s+v,0) || 1, aL = Object.values(attLost).reduce((s,v)=>s+v,0);
+      const w = kT/dT - aL/aT*.7; if (!L.pr || L.pr.o!==aid) L.pr = {o:aid, from, v:0}; L.pr.from = from;
+      L.pr.v = Math.max(0, Math.min(.95, L.pr.v + .15 + w*.6 - (w < -.2 ? .3 : 0))); if (L.pr.v < .03) L.pr = null; }
     I_.setAdjDirty();
     return {captured, win, attLost, defLost, msg, rep};
   }
@@ -393,8 +401,9 @@ const MIL = (function(){
     const locs = fromLoc ? [fromLoc] : E_.allLocs().filter(id => !E_.isZone(id));
     locs.forEach(p => { if (p===target || E_.isZone(p) || E_.isHostile(aid,p)) return; const L = E_.LOC(p); if (!L.g.some(x => x.o===aid && ARTT.includes(x.t))) return;
       const d = E_.pdist(p, target);
-      const lst = ARTT.map(t => ({t, n:E_.gCount(p, aid, t, true)})).filter(x => x.n && d <= UNITS[x.t].rng);
-      if (lst.length) out.push({from:p, list:lst}); });
+      const fo = L.g.some(x => x.o===aid && x.t==='fo'), bonus = fo ? 1.5 : 0;
+      const lst = ARTT.map(t => ({t, n:E_.gCount(p, aid, t, true)})).filter(x => x.n && d <= UNITS[x.t].rng + bonus);
+      if (lst.length) out.push({from:p, list:lst, fo}); });
     if (!fromLoc) (E_.PZ[target]||[]).forEach(z => { if (zoneBlocked(aid,z)) return; const lst = ['cru','bsh','des'].map(t=>({t,n:E_.gCount(z,aid,t,true)})).filter(x=>x.n); if (lst.length) out.push({from:z, list:lst}); });
     return out;
   }
@@ -402,7 +411,7 @@ const MIL = (function(){
     const E_ = Game, out = [];
     E_.allLocs().forEach(p => { if (E_.isZone(p)) return; const L = E_.LOC(p); if (!L.g.some(x => x.o===aid && ARTT.includes(x.t))) return;
       const list = ARTT.map(t => ({t, n:L.g.filter(x => x.o===aid && x.t===t).reduce((s,x)=>s+x.n,0), left:E_.gCount(p, aid, t, true)})).filter(x => x.n);
-      const rmax = Math.max(...list.filter(x => x.left).map(x => UNITS[x.t].rng), 0);
+      const fo = L.g.some(x => x.o===aid && x.t==='fo'), rmax = Math.max(...list.filter(x => x.left).map(x => UNITS[x.t].rng), 0) + (fo ? 1.5 : 0);
       const targets = rmax ? PROVS.filter(q => q.id!==p && E_.isHostile(aid, q.id) && E_.pdist(p, q.id) <= rmax && E_.LOC(q.id).g.some(x => E_.atWar(aid, x.o))).map(q => ({id:q.id, d:E_.pdist(p,q.id), str:defStrength(aid, q.id)})).sort((x,y)=>x.d-y.d).slice(0,8) : [];
       out.push({loc:p, list, rmax, targets}); });
     return out;
@@ -427,9 +436,10 @@ const MIL = (function(){
     const fake = Object.assign({}, ctx, {sd: Object.assign({}, sdAll, ctx.sd)});
     const r = simulate(att, defMapAll, Object.assign(fake, {dbonus: ctx.dbonus*.8}), rnd);
     const counterN = counter.reduce((s,x)=>s+x.n,0);
-    const attLost = {}; for (const t in att) attLost[t] = counterN ? att[t]-Math.max(0,r.att[t]||0) : 0;
+    const foOn = srcOk.some(s => s.fo), lossF = (foOn ? .3 : .5), attLost = {};
+    for (const t in att){ const raw = counterN ? att[t]-Math.max(0,r.att[t]||0) : 0; attLost[t] = Math.min(Math.round(raw*lossF), Math.ceil(att[t]*.3)); }   // no máximo 30% por bombardeio
     let nAtt = 0, shS = 0; for (const t in att){ nAtt += att[t]; shS += att[t]*(UNITS[t].sh||1); } const shAvg = nAtt ? shS/nAtt : 1;
-    const defLost = {}; for (const t in defMapAll) defLost[t] = Math.min(defMapAll[t], Math.round((defMapAll[t] - Math.max(0, r.def[t]||0))*shAvg));
+    const defLost = {}; for (const t in defMapAll) defLost[t] = Math.min(defMapAll[t], Math.round((defMapAll[t] - Math.max(0, r.def[t]||0))*shAvg*(opt.cb ? .6 : 1)));
     for (const t in defLost){ let need = defLost[t]; for (const x of defG){ if (need<=0) break; if (x.t===t){ const k = Math.min(need, x.n); x.n -= k; need -= k; } } }
     L.g = L.g.filter(x => x.n>0);
     srcOk.forEach(s => s.list.forEach(x => { const lost = Math.round(x.n/att[x.t]*(attLost[x.t]||0)); I_.gTake(s.from, aid, x.t, x.n, true); I_.gAdd(s.from, aid, x.t, x.n-lost, GG.turn); }));
@@ -444,12 +454,12 @@ const MIL = (function(){
     let cbMsg = '';
     const dOwner = defG.length ? defG[0].o : L.o, DO = GG.actors[dOwner];
     if (!opt.cb && DO && (counterN || L.b.includes('radar'))){
-      const chance = .2 + (L.b.includes('radar') ? .35 : 0) + (counterN ? .15 : 0);
+      const chance = Math.max(.03, .12 + (L.b.includes('radar') ? .3 : 0) + (counterN ? .1 : 0) - (foOn ? .25 : 0));
       const o = srcOk.find(s => !E_.isZone(s.from));
       if (o && rnd() < chance){ GG.cbq = GG.cbq || []; GG.cbq.push({by:dOwner, tg:o.from, vs:aid, turn:GG.turn}); cbMsg = ' 📡 O inimigo localizou suas baterias e deve revidar.'; }
     }
     const lst = o => Object.entries(o).filter(e=>e[1]>0).map(([t,n])=>n+UNITS[t].emo).join(' ') || 'nada';
-    const msg = `${opt.cb ? '📡 Contrabateria' : '💥 Bombardeio'} em ${E_.lname(target)}: inimigo perdeu ${lst(defLost)}; você perdeu ${lst(attLost)}.${f<1?' (munição limitou os disparos)':''} 🔥 Ataque por terra neste turno: +${Math.round(prep*100)}%.${cbMsg}`;
+    const msg = `${opt.cb ? '📡 Contrabateria' : '💥 Bombardeio'} em ${E_.lname(target)}: inimigo perdeu ${lst(defLost)}; você perdeu ${lst(attLost)}.${f<1?' (munição limitou os disparos)':''} 🔥 Ataque por terra neste turno: +${Math.round(prep*100)}%.${foOn?' 🔭 Observador avançado reduziu as baixas.':''}${cbMsg}`;
     I_.log(msg, 'battle', [aid, L.o], GG.actors[aid].human<0 && !(GG.actors[L.o]&&GG.actors[L.o].human>=0));
     noteB(target, Object.values(attLost).reduce((s,v)=>s+v,0), kTot, 'a');
     return {ok:true, msg};
@@ -583,6 +593,7 @@ const MIL = (function(){
   /* ---------- ordens de marcha ---------- */
   function ordersStep(){
     const E_ = Game, GG = g(); cbStep(); sweepStep();
+    for (const pid in GG.prov){ const Pp = GG.prov[pid]; if (Pp.pr){ Pp.pr.v *= .75; if (Pp.pr.v < .05 || !Game.atWar(Pp.pr.o, Pp.o)) Pp.pr = null; } }
     for (const id of E_.allLocs()){ const L = E_.LOC(id);
       const keys = {}; L.g.forEach(x => { if (x.to && x.mv!==GG.turn) { const k = x.o+'>'+x.to; (keys[k] = keys[k] || {o:x.o, to:x.to, list:[]}).list.push({t:x.t, n:x.n}); } });
       for (const k in keys){ const o = keys[k]; if (!GG.actors[o.o]) continue;
