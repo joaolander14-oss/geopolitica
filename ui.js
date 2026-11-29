@@ -178,14 +178,38 @@ const UI = (function(){
     ctx.restore();
     ctx.save(); ctx.setTransform(d*k,0,0,d*k,d*S.tx,d*S.ty); ctx.strokeStyle = '#fff'; ctx.lineWidth = 3/k; ctx.stroke(path); ctx.clip(path); ctx.setTransform(d,0,0,d,0,0);
     const P = p => ({x:(sc.sx0 + sc.ux*sc.L*p)*k + S.tx, y:(sc.sy0 + sc.uy*sc.L*p)*k + S.ty}), vx = -sc.uy, vy = sc.ux;
+    const c0 = P(pl), c0x = c0.x, c0y = c0.y;
     sc.dots.forEach(dt => {
-      let p = dt.side === 'a' ? pl - dt.gap : pl + dt.gap; if (!sc.cap && f > .52 && dt.side === 'a') p -= .3*ez((f-.52)/.28);
+      const kg = LANDK[dt.t]; let gp = dt.gap*(kg === 'tank' || kg === 'heavy' ? 1.35 : kg === 'cavalry' ? .7 : 1) + (kg === 'sniper' ? .22 : 0);
+      let p = dt.side === 'a' ? pl - gp : pl + gp; if (!sc.cap && f > .52 && dt.side === 'a') p -= .3*ez((f-.52)/.28);
       p = Math.max(-.2, Math.min(1.05, p)); const c = P(p), wob = Math.sin(t/260 + dt.ph)*.05, o = (dt.off + wob)*sc.w*k;
       let al = 1; if (dt.side === 'd' && sc.cap && f > .52) al = 1 - ez((f-.52)/.2);
       if (f >= dt.die){ if (!dt.dead){ dt.dead = true; dt.dieAt = t; } const q = (t-dt.dieAt)/380; if (q >= 1) return; al *= 1 - q; ctx.globalAlpha = al; ctx.strokeStyle = '#ff5a4a'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(c.x + vx*o, c.y + vy*o, 7 + 14*q, 0, 6.283); ctx.stroke(); }
-      if (al <= .02) return; const x = c.x + vx*o, y = c.y + vy*o; ctx.globalAlpha = al; ctx.fillStyle = dt.side === 'a' ? sc.ca : sc.cd; ctx.strokeStyle = '#000'; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.arc(x, y, 7.5, 0, 6.283); ctx.fill(); ctx.stroke();
-      drawGI(x, y, 11, 'u', dt.t, '#ffffff'); });
-    ctx.globalAlpha = 1; const c0 = P(pl); ctx.strokeStyle = sc.rec ? '#ffd400' : '#ff6b5e'; ctx.lineWidth = 2.4; ctx.setLineDash([6,4]); ctx.lineDashOffset = -(t/60)%10;
+      if (al <= .02) return;
+      const kd = LANDK[dt.t] || (AIRK[dt.t] ? 'air' : 'foot'), dir = dt.side === 'a' ? 1 : -1, ph = dt.ph*300, fireT = (t + ph) % 1000, mov = f < .5;
+      let x = c.x + vx*o, y = c.y + vy*o, rad = 7.5;
+      if (kd === 'militia'){ x += Math.sin(t/130 + dt.ph)*3.5; y += Math.cos(t/150 + dt.ph)*3; }
+      if (kd === 'cavalry'){ y -= Math.abs(Math.sin(t/75 + dt.ph))*4.5; }
+      if (kd === 'foot' || kd === 'elite'){ y -= Math.abs(Math.sin(t/140 + dt.ph))*(mov ? 2.2 : 1); }
+      if (kd === 'tank') rad = 8.8; if (kd === 'heavy') rad = 10.5; if (kd === 'mech') rad = 8.5; if (kd === 'air') rad = 8;
+      if (kd === 'special' && dt.side === 'a' && f < .4) al *= .22 + .14*Math.sin(t/38 + dt.ph);
+      // poeira de blindados, mecanizados e cavalaria em movimento
+      if ((kd === 'tank' || kd === 'heavy' || kd === 'mech' || kd === 'cavalry') && mov && dt.side === 'a'){ ctx.globalAlpha = .3*al; ctx.fillStyle = '#b79c6e'; for (let k = 1; k < 4; k++){ ctx.beginPath(); ctx.arc(x - sc.ux*k*8, y - sc.uy*k*8 + 4, 3 + k, 0, 6.283); ctx.fill(); } }
+      // atirador: linha de mira discreta até a linha de choque
+      if (kd === 'sniper' && f > .12 && f < .75){ ctx.globalAlpha = .3*al; ctx.strokeStyle = '#ff4b3e'; ctx.setLineDash([2,5]); ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(c0x, c0y); ctx.stroke(); ctx.setLineDash([]); if (fireT < 160){ ctx.globalAlpha = al; ctx.strokeStyle = '#fff6c0'; ctx.lineWidth = 1.6; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(c0x, c0y); ctx.stroke(); } }
+      ctx.globalAlpha = al; ctx.fillStyle = dt.side === 'a' ? sc.ca : sc.cd; ctx.strokeStyle = kd === 'aura' ? '#ffd400' : '#000'; ctx.lineWidth = kd === 'aura' ? 2 : 1.2; ctx.beginPath(); ctx.arc(x, y, rad, 0, 6.283); ctx.fill(); ctx.stroke();
+      const recoil = ((kd === 'tank' || kd === 'heavy') && fireT < 140 && f > .18 && f < .85) ? -3*dir : 0;
+      drawGI(x + sc.ux*recoil, y + sc.uy*recoil, rad*1.5, 'u', dt.t, '#ffffff');
+      // assinaturas de disparo e combate por categoria
+      if (f > .18 && f < .85){
+        if ((kd === 'tank' || kd === 'heavy') && fireT < 140){ flash(x + sc.ux*dir*(rad+5), y + sc.uy*dir*(rad+5), fireT/140); ctx.save(); ctx.globalAlpha = (1-fireT/140)*.5; ctx.strokeStyle = '#fff'; ctx.beginPath(); ctx.arc(x + sc.ux*dir*(rad+8), y + sc.uy*dir*(rad+8), 6 + fireT/5, 0, 6.283); ctx.stroke(); ctx.restore(); }
+        else if ((kd === 'foot' || kd === 'militia' || kd === 'special' || kd === 'air') && fireT < 110) flash(x + sc.ux*dir*(rad+3), y + sc.uy*dir*(rad+3), fireT/110);
+        else if (kd === 'elite' && Math.floor((t+ph)/110)%4 === 0){ ctx.save(); ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.8; ctx.globalAlpha = .9*al; ctx.beginPath(); ctx.moveTo(x + sc.ux*dir*10 - 6, y + sc.uy*dir*10 - 8); ctx.lineTo(x + sc.ux*dir*10 + 6, y + sc.uy*dir*10 + 8); ctx.stroke(); ctx.restore(); }
+        else if (kd === 'aa' && fireT < 320){ ctx.save(); ctx.fillStyle = 'rgba(50,50,50,.6)'; ctx.globalAlpha = (1-fireT/320)*al; ctx.beginPath(); ctx.arc(x + (rnd01(Math.floor(t/320)+dt.ph)-.5)*30, y - 20 - rnd01(Math.floor(t/320)+3)*14, 4 + fireT/40, 0, 6.283); ctx.fill(); ctx.restore(); }
+        else if (kd === 'mech'){ strikeIco(x + 8*dir, y + 6, 7, 'inf', dt.side === 'a' ? sc.ca : sc.cd, al); strikeIco(x + 8*dir, y - 6, 7, 'inf', dt.side === 'a' ? sc.ca : sc.cd, al); }
+      }
+      if (kd === 'aura'){ const r = ((t + ph) % 1200)/1200; ctx.globalAlpha = (1-r)*.7*al; ctx.strokeStyle = '#ffd400'; ctx.beginPath(); ctx.arc(x, y, 9 + r*26, 0, 6.283); ctx.stroke(); } });
+    ctx.globalAlpha = 1; ctx.strokeStyle = sc.rec ? '#ffd400' : '#ff6b5e'; ctx.lineWidth = 2.4; ctx.setLineDash([6,4]); ctx.lineDashOffset = -(t/60)%10;
     ctx.beginPath(); ctx.moveTo(c0.x + vx*sc.w*k*1.4, c0.y + vy*sc.w*k*1.4); ctx.lineTo(c0.x - vx*sc.w*k*1.4, c0.y - vy*sc.w*k*1.4); ctx.stroke(); ctx.setLineDash([]); ctx.restore();
     if (f > .55 && !sc.capSet){ sc.capSet = 1; const nm = PM[e.loc].n; $('#cineCap').textContent = sc.cap ? (sc.rec ? `🚩 Reconquista de ${nm}!` : `🚩 ${nm} tomada!`) : (e.d/Math.max(1,e.d0) > e.a/Math.max(1,e.a0) ? '⚔️ Defesa abalada, mas a província resiste' : '🛡️ Ataque repelido'); }
   }
@@ -194,12 +218,14 @@ const UI = (function(){
 
   /* ---------- animações de ataque por tipo de unidade (v4.14) ---------- */
   const AIRK = {drn:'recon', mal:'recon', kam:'kam', amc:'amc', heli:'heli', ftr:'jet', int:'jet', stf:'jet', bmb:'bomber', stl:'bomber', sbm:'bomber', awc:'awacs', atr:'atr', atk:'tanker'};
-  const DUR = {recon:3200, kam:1500, amc:2000, heli:3200, jet:1100, bomber:2300, awacs:3400, atr:2800, tanker:1100, art:1600, spg:2300, mlrs:1800, naval:1500};
+  const LANDK = {inf:'foot', gdn:'foot', eng:'foot', par:'foot', mil:'militia', gur:'elite', leg:'elite', jun:'elite', irgc:'elite', kos:'cavalry', tnk:'tank', td:'tank', htk:'heavy', mec:'mech', apc:'mech',
+    spc:'special', spz:'special', seal:'special', mar:'special', snp:'sniper', aa:'aa', saa:'aa', adm:'aa', gen:'aura', genb:'aura'};
+  const DUR = {foot:2300, militia:2600, elite:1900, cavalry:1800, tank:2600, heavy:3000, mech:2700, special:2400, sniper:2200, aa:2000, aura:2400, recon:3200, kam:1500, amc:2000, heli:3200, jet:1100, bomber:2300, awacs:3400, atr:2800, tanker:1100, art:1600, spg:2300, mlrs:1800, naval:1500};
   const lerpN = (a, b, t) => a + (b-a)*t;
   function buildStrike(e){
     const ty = e.ty || {}, list = []; let navDone = false, i = 0;
     Object.keys(ty).forEach(t => { const U = UNITS[t]; if (!U) return; let k = null;
-      if (AIRK[t] && t !== 'atk') k = AIRK[t]; else if (t === 'art' || t === 'spg' || t === 'mlrs') k = t; else if (U.dom === 'S' && !['trn','min','genn','msw','tkr','car','lhd'].includes(t)){ if (navDone) return; navDone = true; k = 'naval'; }
+      if (AIRK[t] && t !== 'atk') k = AIRK[t]; else if (LANDK[t]) k = LANDK[t]; else if (t === 'art' || t === 'spg' || t === 'mlrs') k = t; else if (U.dom === 'S' && !['trn','min','genn','msw','tkr','car','lhd'].includes(t)){ if (navDone) return; navDone = true; k = 'naval'; }
       if (!k) return; list.push({k, t, n:ty[t], delay:(i++)*170, dur:DUR[k]}); });
     if (ty.atk && list.some(s => AIRK[s.t])){ const lead = list.find(s => AIRK[s.t]); list.push({k:'tanker', t:'atk', n:ty.atk, delay:lead.delay, dur:Math.round(lead.dur*.55), follow:lead}); }
     if (!list.length) return null;
@@ -286,9 +312,54 @@ const UI = (function(){
       if (q < 1){ const P = arcPt(A, B, q, 12); ctx.save(); ctx.fillStyle = '#fff4c8'; ctx.beginPath(); ctx.arc(P.x, P.y, 2.8, 0, 6.283); ctx.fill(); ctx.restore(); }
       else { const r = (p-.55)/.45; burst(B.x, B.y, 20, r, '#ff8a3a'); if (r < 1){ ctx.save(); ctx.strokeStyle = '#9fd8ff'; ctx.globalAlpha = (1-r)*.8; ctx.lineWidth = 1.8; ctx.beginPath(); ctx.ellipse(B.x, B.y + 4, 8 + r*34, (8 + r*34)*.4, 0, 0, 6.283); ctx.stroke(); ctx.beginPath(); ctx.ellipse(B.x, B.y + 4, 4 + r*20, (4 + r*20)*.4, 0, 0, 6.283); ctx.stroke(); ctx.fillStyle = '#d6efff'; for (let i = 0; i < 6; i++){ const a = i*1.05 + 1, d = r*26, up = Math.sin(r*Math.PI)*16; ctx.fillRect(B.x + Math.cos(a)*d, B.y + 4 + Math.sin(a)*d*.4 - up, 2, 2); } ctx.restore(); } } }
   };
+  /* ----- tropas terrestres: cada categoria com a sua assinatura e o ícone da própria unidade ----- */
+  const nSp = s => Math.max(1, Math.min(6, Math.round(Math.sqrt(s.n || 4))));
+  const flash = (x, y, p) => { if (p <= 0 || p >= 1) return; ctx.save(); ctx.globalAlpha = 1-p; ctx.fillStyle = '#ffe9a0'; ctx.beginPath(); ctx.arc(x, y, 2 + 4*(1-p), 0, 6.283); ctx.fill(); ctx.restore(); };
+  function marchers(s, A, B, p, tt, col, o){
+    const n = nSp(s), ux = B.x-A.x, uy = B.y-A.y, d = Math.hypot(ux, uy) || 1, nx = -uy/d, ny = ux/d, go = Math.min(1, p/(o.arr || .55)), dist = (o.stop || .82), fade = p > .9 ? (1-p)/.1 : 1;
+    for (let i = 0; i < n; i++){ const j = o.loose ? (rnd01(i+3)-.5) : 0, lag = o.loose ? rnd01(i+11)*.25 : 0, g = Math.max(0, Math.min(1, (go - lag)/(1-lag))), q = g*dist, off = (i-(n-1)/2)*(o.gap || 9) + j*24;
+      const x = A.x + ux*q + nx*off + (o.loose ? Math.sin(tt/200 + i)*3 : 0), y = A.y + uy*q + ny*off - Math.abs(Math.sin(tt/(o.bob || 130) + i))*(o.hop || 2.4);
+      if (o.dust && g < 1){ ctx.save(); ctx.globalAlpha = .35*fade; ctx.fillStyle = '#b79c6e'; for (let k = 1; k < 4; k++){ ctx.beginPath(); ctx.arc(x - ux/d*k*7, y + 5 + k, 3 + k, 0, 6.283); ctx.fill(); } ctx.restore(); }
+      strikeIco(x, y, o.size || 10, s.t, col, fade);
+      if (go >= 1 && p < .9 && Math.floor(tt/(o.rate || 150) + i)%3 === 0) flash(x + ux/d*8, y - 1, (tt%(o.rate || 150))/(o.rate || 150)); }
+    if (go >= 1 && p < .92) { const hp = ((tt/260)%1); burst(B.x + (rnd01(Math.floor(tt/260))-.5)*18, B.y + (rnd01(Math.floor(tt/260)+5)-.5)*12, o.boom || 9, hp, o.bc || '#ffb347'); }
+  }
+  Object.assign(STRK, {
+    foot(s, A, B, p, tt, col){ marchers(s, A, B, p, tt, col, {}); },
+    militia(s, A, B, p, tt, col){ marchers(s, A, B, p, tt, col, {loose:true, size:9, rate:210, boom:7, arr:.65}); },
+    cavalry(s, A, B, p, tt, col){ marchers(s, A, B, p, tt, col, {dust:true, size:11, hop:5, bob:70, arr:.38, stop:.9}); },
+    elite(s, A, B, p, tt, col){ marchers(s, A, B, p, tt, col, {size:11, arr:.4, stop:.9, rate:260});
+      if (p > .42 && p < .85){ const k = Math.floor(tt/110)%3; ctx.save(); ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.8; ctx.globalAlpha = .9*(1 - (tt%110)/110); for (let i = 0; i < 2; i++){ const ox = (i ? 7 : -7) + (k-1)*5; ctx.beginPath(); ctx.moveTo(B.x + ox - 7, B.y - 9); ctx.lineTo(B.x + ox + 7, B.y + 9); ctx.stroke(); } ctx.restore(); } },
+    tank(s, A, B, p, tt, col){ const n = Math.min(3, nSp(s)), ux = B.x-A.x, uy = B.y-A.y, d = Math.hypot(ux, uy) || 1, go = Math.min(1, p/.6), fade = p > .9 ? (1-p)/.1 : 1;
+      for (let i = 0; i < n; i++){ const q = go*.78, x = A.x + ux*q - uy/d*(i-(n-1)/2)*14, y = A.y + uy*q + ux/d*(i-(n-1)/2)*14; if (go < 1){ ctx.save(); ctx.globalAlpha = .4*fade; ctx.fillStyle = '#a58b60'; for (let k = 1; k < 5; k++){ ctx.beginPath(); ctx.arc(x - ux/d*k*8, y + 6, 3 + k, 0, 6.283); ctx.fill(); } ctx.restore(); }
+        const fire = go >= 1 && ((tt + i*220)%900) < 140, rec = fire ? -3 : 0; strikeIco(x + ux/d*rec, y + uy/d*rec, 14, s.t, col, fade); if (fire){ flash(x + ux/d*12, y + uy/d*12, ((tt + i*220)%900)/140); burst(B.x + (i-1)*8, B.y + 2, 14, ((tt + i*220)%900)/140, '#ff7a3a'); } } },
+    heavy(s, A, B, p, tt, col){ const ux = B.x-A.x, uy = B.y-A.y, d = Math.hypot(ux, uy) || 1, go = Math.min(1, p/.62), q = go*.76, x = A.x + ux*q, y = A.y + uy*q, fade = p > .92 ? (1-p)/.08 : 1;
+      if (go < 1){ ctx.save(); ctx.globalAlpha = .45*fade; ctx.fillStyle = '#a58b60'; for (let k = 1; k < 6; k++){ ctx.beginPath(); ctx.arc(x - ux/d*k*9, y + 8, 4 + k, 0, 6.283); ctx.fill(); } ctx.restore(); }
+      const f1 = go >= 1 && ((tt)%1100) < 200; strikeIco(x - (f1 ? ux/d*5 : 0), y - (f1 ? uy/d*5 : 0), 18, s.t, col, fade);
+      if (f1){ flash(x + ux/d*16, y + uy/d*16, (tt%1100)/200); burst(B.x, B.y, 24, (tt%1100)/200, '#ff6a3a'); ctx.save(); ctx.strokeStyle = 'rgba(255,255,255,.6)'; ctx.globalAlpha = 1-(tt%1100)/200; ctx.beginPath(); ctx.arc(B.x, B.y, 10 + 40*((tt%1100)/200), 0, 6.283); ctx.stroke(); ctx.restore(); } },
+    mech(s, A, B, p, tt, col){ const ux = B.x-A.x, uy = B.y-A.y, d = Math.hypot(ux, uy) || 1, go = Math.min(1, p/.4), q = go*.8, x = A.x + ux*q, y = A.y + uy*q, fade = p > .92 ? (1-p)/.08 : 1;
+      if (go < 1){ ctx.save(); ctx.globalAlpha = .35*fade; ctx.fillStyle = '#b79c6e'; for (let k = 1; k < 4; k++){ ctx.beginPath(); ctx.arc(x - ux/d*k*8, y + 6, 3 + k, 0, 6.283); ctx.fill(); } ctx.restore(); }
+      strikeIco(x, y, 13, s.t, col, p > .55 ? Math.max(0, 1-(p-.55)*3)*fade : 1);
+      if (p > .4){ const q2 = Math.min(1, (p-.4)/.2); for (let i = 0; i < 3; i++){ const px = x + (i-1)*13*q2 + ux/d*8*q2, py = y + (i-1)*5*q2 - Math.abs(Math.sin(tt/120 + i))*2; strikeIco(px, py, 9, 'inf', col, fade); if (p > .6 && Math.floor(tt/160 + i)%3 === 0) flash(px + ux/d*7, py, (tt%160)/160); }
+        if (p > .6 && p < .92) burst(B.x + (rnd01(Math.floor(tt/240))-.5)*16, B.y, 9, (tt%240)/240, '#ffb347'); } },
+    special(s, A, B, p, tt, col){ const n = Math.min(4, nSp(s)), ux = B.x-A.x, uy = B.y-A.y, d = Math.hypot(ux, uy) || 1, go = Math.min(1, p/.7), q = go*.88, rev = p >= .7, fade = p > .92 ? (1-p)/.08 : 1;
+      if (s.t === 'mar' && p < .15){ ctx.save(); ctx.strokeStyle = '#9fd8ff'; ctx.globalAlpha = 1-p/.15; ctx.beginPath(); ctx.ellipse(A.x, A.y + 4, 6 + p*90, (6 + p*90)*.4, 0, 0, 6.283); ctx.stroke(); ctx.restore(); }
+      for (let i = 0; i < n; i++){ const x = A.x + ux*q - uy/d*(i-(n-1)/2)*11, y = A.y + uy*q + ux/d*(i-(n-1)/2)*11, al = rev ? 1 : .2 + .14*Math.sin(tt/38 + i*2); strikeIco(x, y, 10, s.t, col, al*fade); }
+      if (rev && p < .78) burst(B.x, B.y, 18, (p-.7)/.08, '#ffffff'); if (rev && p < .9 && Math.floor(tt/150)%2 === 0) flash(B.x - 6, B.y - 2, (tt%150)/150); },
+    sniper(s, A, B, p, tt, col){ const fade = p > .9 ? (1-p)/.1 : 1; strikeIco(A.x, A.y, 11, s.t, col, fade);
+      const r = 26*(1 - Math.min(1, p/.6)) + 6; ctx.save(); ctx.globalAlpha = .85*fade; ctx.strokeStyle = '#ff4b3e'; ctx.lineWidth = 1.3; ctx.beginPath(); ctx.arc(B.x, B.y, r, 0, 6.283); ctx.moveTo(B.x - r - 5, B.y); ctx.lineTo(B.x + r + 5, B.y); ctx.moveTo(B.x, B.y - r - 5); ctx.lineTo(B.x, B.y + r + 5); ctx.stroke();
+      if (p < .6){ ctx.globalAlpha = .25; ctx.setLineDash([2,5]); ctx.beginPath(); ctx.moveTo(A.x, A.y); ctx.lineTo(B.x, B.y); ctx.stroke(); ctx.setLineDash([]); }
+      if (p > .6 && p < .75){ const k = (p-.6)/.15; ctx.globalAlpha = 1-k; ctx.strokeStyle = '#fff6c0'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(A.x, A.y); ctx.lineTo(lerpN(A.x, B.x, Math.min(1, k*3)), lerpN(A.y, B.y, Math.min(1, k*3))); ctx.stroke(); } ctx.restore(); if (p > .66 && p < .9) burst(B.x, B.y, 12, (p-.66)/.24, '#ff5a4a'); },
+    aa(s, A, B, p, tt, col){ const fade = p > .9 ? (1-p)/.1 : 1; strikeIco(A.x, A.y, 13, s.t, col, fade);
+      for (let i = 0; i < 6; i++){ const st = i*.1, pp = (p - st)/.35; if (pp < 0 || pp > 1.2) continue; const tx = B.x + (rnd01(i+2)-.5)*50, ty = B.y - 28 - rnd01(i+8)*26; if (pp <= 1){ ctx.save(); ctx.strokeStyle = '#ffe9a0'; ctx.lineWidth = 1.3; ctx.beginPath(); ctx.moveTo(A.x, A.y); ctx.lineTo(lerpN(A.x, tx, pp), lerpN(A.y, ty, pp)); ctx.stroke(); ctx.restore(); }
+        else { ctx.save(); ctx.fillStyle = 'rgba(40,40,40,.6)'; ctx.globalAlpha = Math.max(0, 1.2 - pp)*3; ctx.beginPath(); ctx.arc(tx, ty, 6 + (pp-1)*30, 0, 6.283); ctx.fill(); ctx.restore(); burst(tx, ty, 8, Math.min(1, (pp-1)/.2), '#ffcc66'); } } },
+    aura(s, A, B, p, tt, col){ const go = Math.min(1, p/.5), x = lerpN(A.x, B.x, go*.8), y = lerpN(A.y, B.y, go*.8), fade = p > .9 ? (1-p)/.1 : 1; strikeIco(x, y, 13, s.t, col, fade);
+      ctx.save(); ctx.strokeStyle = '#ffd400'; ctx.lineWidth = 1.6; for (let k = 0; k < 2; k++){ const r = ((tt + k*600) % 1200)/1200; ctx.globalAlpha = (1-r)*.7*fade; ctx.beginPath(); ctx.arc(x, y, 10 + r*34, 0, 6.283); ctx.stroke(); }
+      ctx.fillStyle = '#ffd400'; ctx.globalAlpha = .8*fade; for (let k = 0; k < 3; k++){ const r = ((tt/9 + k*18) % 40); ctx.beginPath(); ctx.moveTo(x - 4 + (k-1)*10, y - 12 - r); ctx.lineTo(x + (k-1)*10, y - 17 - r); ctx.lineTo(x + 4 + (k-1)*10, y - 12 - r); ctx.fill(); } ctx.restore(); }
+  });
   function drawStrikes(sx, sy){
     const t = performance.now(), me = Game.curActor();
-    for (const f of FX.list){ if (f.k !== 'strike') continue; const e = f.e, A = {x:sx(e.from || e.loc), y:sy(e.from || e.loc)}, B = {x:sx(e.loc), y:sy(e.loc)}; if (Math.max(A.x, B.x) < -80 || Math.min(A.x, B.x) > S.W + 80 || Math.max(A.y, B.y) < -80 || Math.min(A.y, B.y) > S.H + 80) continue;
+    for (const f of FX.list){ if (f.k !== 'strike') continue; const e = f.e, A = {x:sx(e.from || e.loc), y:sy(e.from || e.loc)}, B = {x:sx(e.loc), y:sy(e.loc)}; if (!e.from || e.from === e.loc){ A.x -= 80; A.y -= 50; } if (Math.max(A.x, B.x) < -80 || Math.min(A.x, B.x) > S.W + 80 || Math.max(A.y, B.y) < -80 || Math.min(A.y, B.y) > S.H + 80) continue;
       const Ao = G.actors[e.ao], col = Ao ? Ao.color : '#ffffff', tt0 = t - f.t0;
       f.sl.forEach(s => { const tt = tt0 - s.delay; if (tt < 0 || tt > s.dur) return; if (!s.lt){ const ty = e.ty || {}, lk = Object.keys(ty).filter(k => UNITS[k] && UNITS[k].dom === 'L'); s.lt = lk.length ? lk.sort((p,q) => ty[q]-ty[p])[0] : 'par'; } if (!s.nl){ const ty = e.ty || {}; s.nl = Object.keys(ty).filter(k => UNITS[k] && UNITS[k].dom === 'L').reduce((q,k) => q + ty[k], 0) / 2 || 6; } ctx.save(); try { STRK[s.k](s, A, B, tt/s.dur, tt, col); } catch(err){} ctx.restore(); }); }
   }
@@ -336,7 +407,11 @@ const UI = (function(){
     }
     lastSnap = ns;
     (G.bq || []).forEach(e => { if (e.id <= seenB) return;
-      if (e.k === 's'){ if (!SCN.off && !S.auto && ((me0 && (e.ao === me0.id || e.do === me0.id)) || visibleLoc(e.loc)) && FX.list.filter(f => f.k==='strike').length < 8){ const st = buildStrike(e); if (st){ st.e = e; st.sl = st.list; st.t0 = t0; FX.list.push(st); } } return; } if (e.sc && e.k === 'b' && sceneWanted(e, me0) && enqueueScene(e)) return;
+      if (e.k === 's'){ if (!SCN.off && !S.auto && ((me0 && (e.ao === me0.id || e.do === me0.id)) || visibleLoc(e.loc)) && FX.list.filter(f => f.k==='strike').length < 8){ const st = buildStrike(e); if (st){ st.e = e; st.sl = st.list; st.t0 = t0; FX.list.push(st); } } return; } let sceneOn = false; if (e.sc && e.k === 'b' && sceneWanted(e, me0) && enqueueScene(e)) sceneOn = true;
+      if (e.k === 'b' && e.am && e.md !== 'air' && e.md !== 'para' && !SCN.off && !S.auto && ((me0 && (e.ao === me0.id || e.do === me0.id)) || visibleLoc(e.loc)) && FX.list.filter(f => f.k === 'strike').length < 8){
+        const ty = {}; Object.keys(e.am).forEach(t => { if (!sceneOn || (UNITS[t] && UNITS[t].dom === 'A')) ty[t] = e.am[t]; });
+        if (Object.keys(ty).length){ const ee = Object.assign({}, e, {ty}), st = buildStrike(ee); if (st){ st.e = ee; st.sl = st.list; st.t0 = t0; FX.list.push(st); } } }
+      if (sceneOn) return;
       if (FX.list.length < 140) FX.list.push({k:'flash', t0, ms:1500, loc:e.loc, a:e.a, d:e.d, kind:e.k, cap:e.cap}); }); seenB = G.bseq || seenB;
     if (me0){ const cur = {}; me0.prov.forEach(p => cur[p] = G.prov[p].b.length);
       if (lastBld && lastBld.id === me0.id){ for (const p in cur) if (lastBld.m[p] !== undefined && cur[p] > lastBld.m[p]) FX.list.push({k:'pulse', t0, ms:1500, loc:p}); }

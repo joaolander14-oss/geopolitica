@@ -343,7 +343,7 @@ const MIL = (function(){
     if (humanIn){ GG.reports = GG.reports || {}; [aid, ctx.defOwner, oldOwner].forEach(o => { if (o && GG.actors[o] && GG.actors[o].human>=0) GG.reports[o] = rep; }); }
     { const top = m => Object.keys(m).sort((x,y) => m[y]-m[x])[0] || 'inf', sm = m => Object.values(m).reduce((s,v)=>s+v,0);
       const aLs = sm(attLost), dLs = sm(defLost);
-      noteB(loc, aLs, dLs, 'b', captured, isP && (aLs || dLs) ? {ao:aid, do:oldOwner || ctx.defOwner, from:from && !E_.isZone(from) ? from : null, a0:sm(att), d0:sm(ctx.defMap), at:top(att), dt:top(ctx.defMap), am:Object.assign({}, att), dm:Object.assign({}, ctx.defMap), al:Object.assign({}, attLost), dl:Object.assign({}, defLost), rec:!!(captured && PM_c(loc)===aid), sc:Object.keys(att).some(t => UNITS[t].dom==='L') ? 1 : 0} : null); }
+      noteB(loc, aLs, dLs, 'b', captured, isP ? {ao:aid, do:oldOwner || ctx.defOwner, from:from && !E_.isZone(from) ? from : null, a0:sm(att), d0:sm(ctx.defMap), at:top(att), dt:top(ctx.defMap), am:Object.assign({}, att), dm:Object.assign({}, ctx.defMap), al:Object.assign({}, attLost), dl:Object.assign({}, defLost), rec:!!(captured && PM_c(loc)===aid), md:mode, sc:(aLs || dLs) && Object.keys(att).some(t => UNITS[t].dom==='L') ? 1 : 0} : null); }
     if (captured) L.pr = null;
     else if (isP && ctx.prOwnerHostile && (mode==='land' || mode==='amph' || mode==='para') && from && !E_.isZone(from)){
       const dT = Object.values(ctx.defMap).reduce((s,v)=>s+v,0) || 1, kT = Object.values(defLost).reduce((s,v)=>s+v,0), aT = Object.values(att).reduce((s,v)=>s+v,0) || 1, aL = Object.values(attLost).reduce((s,v)=>s+v,0);
