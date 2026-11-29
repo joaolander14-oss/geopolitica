@@ -150,6 +150,7 @@ const UI = (function(){
     SCN.cur = {e, t0:performance.now(), dots:sA.dots.concat(sD.dots), info:{a:sA.info, d:sD.info}, disp:{a:Object.assign({}, am), d:Object.assign({}, dm)}, sx0, sy0, ux, uy, L, w:len*.4, ang:Math.atan2(uy,ux), pf, cap:e.cap, rec:e.rec,
       oldCol: ownerColor(e.do, me0), newCol: ownerColor(e.ao, me0), ca: Ao ? Ao.color : '#ff6b5e', cd: Do ? Do.color : '#6fa8ff', capSet:0, hudKey:'', ranged};
     $('#cineCap').textContent = `${e.mt ? '🚀' : '⚔️'} ${Ao ? Ao.name : '?'} ataca ${PM[e.loc].n}`;
+    sceneProfile(SCN.cur, ppaths[e.loc], {x:x1, y:y1}, {x:ux, y:uy}, len);
     { const ty = {}; (e.sev || []).forEach(se => Object.keys(se.ty || {}).forEach(t => ty[t] = (ty[t]||0) + se.ty[t])); if (e.k === 'b' && !(e.sev && e.sev.length)) Object.keys(am).forEach(t => { if (UNITS[t] && UNITS[t].dom === 'A') ty[t] = am[t]; });
       const t00 = performance.now() + 250; if (Object.keys(ty).length){ const ee = {loc:e.loc, from:(e.sev && e.sev[0] && e.sev[0].from) || e.from, ao:e.ao, ty}, st = buildStrike(ee); if (st){ st.e = ee; st.sl = st.list; st.t0 = t00; FX.list.push(st); } }
       if (e.mt){ const nuke = e.mt === 'nuclear'; FX.list.push({k:'strike', e:{loc:e.loc, from:e.from, ao:e.ao, ty:{}}, ms:(nuke ? 3000 : 2000), sl:[{k:'missile', t:e.mt, n:1, delay:0, dur:(nuke ? 2700 : 1700), ic:e.ic}], t0:t00}); } }
@@ -169,26 +170,58 @@ const UI = (function(){
       return `<div class="chc" style="border-color:${A ? A.color : '#888'}"><div class="cht"><b>${A ? A.name : '?'}</b> <span class="muted small">${sd === 'a' ? 'atacante' : 'defensor'}</span> <b class="gold">${tot}</b></div>${sd === 'a' && sc.e.mt ? `<span class="chu">${MISSILES[sc.e.mt].ico} <b>${sc.e.ic ? 'interceptado' : 1}</b></span>` : ''}${Object.keys(m).filter(t => sc.info[sd][t]).map(t => `<span class="chu ${m[t] <= 0 ? 'dead' : ''}">${UNITS[t].ico} <b>${Math.max(0, m[t])}</b></span>`).join('')}</div>`; };
     $('#cineHud').innerHTML = col('a') + col('d');
   }
+  /* ---------- frente de batalha orgânica: acompanha o formato real da província ---------- */
+  function sceneProfile(sc, path, T, u, len){
+    const K = 25, wmax = sc.w*1.5, R = len*1.2, N = 56, entry = [], exit = [];
+    ctx.save(); ctx.setTransform(1,0,0,1,0,0);
+    for (let k = 0; k < K; k++){ const o = (k/(K-1) - .5)*2*wmax; let en = null, ex = null;
+      for (let i = 0; i <= N; i++){ const s0 = -R + 2*R*i/N, x = T.x + u.x*s0 - u.y*o, y = T.y + u.y*s0 + u.x*o; if (ctx.isPointInPath(path, x, y)){ if (en === null) en = s0; ex = s0; } }
+      entry.push(en); exit.push(ex); }
+    ctx.restore();
+    const fill = a => { let any = a.findIndex(v => v !== null); if (any < 0){ return false; } for (let k = 0; k < K; k++){ if (a[k] === null){ let b = -1, bd = 99; for (let j = 0; j < K; j++) if (a[j] !== null && Math.abs(j-k) < bd){ bd = Math.abs(j-k); b = j; } a[k] = a[b]; } } return true; };
+    const okE = fill(entry), okX = fill(exit);
+    if (!okE || !okX){ for (let k = 0; k < K; k++){ entry[k] = -len*.4; exit[k] = len*.4; } }
+    const smooth = a => { for (let it = 0; it < 2; it++){ const c = a.slice(); for (let k = 1; k < K-1; k++) a[k] = (c[k-1] + 2*c[k] + c[k+1])/4; } };
+    smooth(entry); smooth(exit);
+    sc.prof = {K, wmax, entry, exit, T, u};
+  }
+  function Pw(sc, q, o){
+    const P = sc.prof, kf = Math.max(0, Math.min(P.K-1, (o/P.wmax*.5 + .5)*(P.K-1))), i0 = Math.floor(kf), i1 = Math.min(P.K-1, i0+1), fr = kf - i0;
+    const en = P.entry[i0]*(1-fr) + P.entry[i1]*fr, ex = P.exit[i0]*(1-fr) + P.exit[i1]*fr, s0 = en + (ex-en)*q;
+    return {x:P.T.x + P.u.x*s0 - P.u.y*o, y:P.T.y + P.u.y*s0 + P.u.x*o};
+  }
+  function frontPts(sc, q, t){
+    const P = sc.prof, pts = [], qc = Math.max(0, Math.min(1, q)), amp = Math.sqrt(Math.max(0, Math.sin(Math.PI*Math.min(1, Math.max(0, q))))) ;
+    for (let k = 0; k < P.K; k++){ const o = (k/(P.K-1) - .5)*2*P.wmax, bias = .06*Math.cos(o/P.wmax*Math.PI/2)*(1 - Math.abs(qc-.5)*1.4);
+      const wob = amp*(Math.sin(t/430 + k*.9)*.045 + Math.sin(t/250 + k*1.9)*.028 + Math.sin(t/900 + k*.4)*.03);
+      pts.push(Pw(sc, Math.max(-.3, Math.min(1.1, q + bias + wob)), o)); }
+    return pts;
+  }
+  function frontPath(sc, fp, withBack){
+    ctx.beginPath(); ctx.moveTo(fp[0].x, fp[0].y); for (let i = 1; i < fp.length-1; i++) ctx.quadraticCurveTo(fp[i].x, fp[i].y, (fp[i].x+fp[i+1].x)/2, (fp[i].y+fp[i+1].y)/2); ctx.lineTo(fp[fp.length-1].x, fp[fp.length-1].y);
+    if (withBack){ const P = sc.prof, W = P.wmax*2.4, v = {x:-P.u.y, y:P.u.x}, ex = W - P.wmax, la = fp[fp.length-1], fi = fp[0], b = Pw(sc, -.9, W), c = Pw(sc, -.9, -W);
+      ctx.lineTo(la.x + v.x*ex, la.y + v.y*ex); ctx.lineTo(b.x, b.y); ctx.lineTo(c.x, c.y); ctx.lineTo(fi.x - v.x*ex, fi.y - v.y*ex); ctx.closePath(); }
+  }
   function drawScene(){
     const sc = SCN.cur; if (!sc) return; const t = performance.now() - sc.t0, f = Math.min(1, t/SC_MS), d = S.d, k = S.k, e = sc.e, path = ppaths[e.loc]; if (!path) return;
     updDisp(sc, f);
-    const ez = x => 1 - Math.pow(1 - Math.max(0, Math.min(1, x)), 3);
-    let pl; if (f < .17) pl = .05 + .33*ez(f/.17); else if (f < .52) pl = .38 + (sc.pf-.38)*ez((f-.17)/.35); else pl = sc.pf + ((sc.cap ? 1.05 : .25) - sc.pf)*ez((f-.52)/.28);
-    pl = .22 + .75*pl;   // mapeia a linha para dentro da província
+    const ez = x => 1 - Math.pow(1 - Math.max(0, Math.min(1, x)), 3), sm = x => { x = Math.max(0, Math.min(1, x)); return x*x*(3-2*x); };
+    let pl; if (f < .17) pl = .05 + .33*ez(f/.17); else if (f < .52) pl = .38 + (sc.pf-.38)*sm((f-.17)/.35); else pl = sc.pf + ((sc.cap ? 1.05 : .25) - sc.pf)*sm((f-.52)/.28);
+    pl = Math.max(0, Math.min(1.08, pl));
     if (sc.ranged) pl = .5;
     ctx.save(); ctx.setTransform(d*k,0,0,d*k,d*S.tx,d*S.ty); ctx.clip(path);
     if (S.mode === 'politico'){ ctx.fillStyle = sc.oldCol; ctx.fillRect(-1e4,-1e4,2e4,2e4);
-      if (sc.cap && f > .17){ ctx.save(); ctx.translate(sc.sx0, sc.sy0); ctx.rotate(sc.ang); ctx.globalAlpha = .95; ctx.fillStyle = sc.newCol; ctx.fillRect(-1e4, -1e4, 1e4 + pl*sc.L, 2e4); ctx.restore(); } }
+      if (sc.cap && f > .17){ const fp = frontPts(sc, pl, t); ctx.save(); ctx.globalAlpha = .95; ctx.fillStyle = sc.newCol; frontPath(sc, fp, true); ctx.fill(); ctx.globalAlpha = .9; ctx.strokeStyle = 'rgba(255,255,255,.8)'; ctx.lineWidth = 1.6/k; frontPath(sc, fp, false); ctx.stroke(); ctx.restore(); } }
     if (sc.cap && f > .5 && f < .78){ ctx.globalAlpha = .5*Math.sin(((f-.5)/.28)*Math.PI); ctx.fillStyle = sc.rec ? '#ffd400' : '#ff3b30'; ctx.fillRect(-1e4,-1e4,2e4,2e4); }
     ctx.restore();
     ctx.save(); ctx.setTransform(d*k,0,0,d*k,d*S.tx,d*S.ty); ctx.strokeStyle = '#fff'; ctx.lineWidth = 3/k; ctx.stroke(path); ctx.clip(path); ctx.setTransform(d,0,0,d,0,0);
-    const P = p => ({x:(sc.sx0 + sc.ux*sc.L*p)*k + S.tx, y:(sc.sy0 + sc.uy*sc.L*p)*k + S.ty}), vx = -sc.uy, vy = sc.ux;
-    const c0 = P(pl), c0x = c0.x, c0y = c0.y;
+    const Pq = (q, o) => { const w = Pw(sc, q, o); return {x:w.x*k + S.tx, y:w.y*k + S.ty}; }, vx = -sc.uy, vy = sc.ux;
+    const c0 = Pq(pl, 0), c0x = c0.x, c0y = c0.y;
     sc.dots.forEach(dt => {
       if (sc.ranged && dt.side === 'a') return;
       const kg = LANDK[dt.t]; let gp = dt.gap*(kg === 'tank' || kg === 'heavy' ? 1.35 : kg === 'cavalry' ? .7 : 1) + (kg === 'sniper' ? .22 : 0);
       let p = dt.side === 'a' ? pl - gp : pl + gp; if (!sc.cap && f > .52 && dt.side === 'a') p -= .3*ez((f-.52)/.28);
-      p = Math.max(-.2, Math.min(1.05, p)); const c = P(p), wob = Math.sin(t/260 + dt.ph)*.05, o = (dt.off + wob)*sc.w*k;
+      p = Math.max(-.25, Math.min(1.0, p)); const wob = Math.sin(t/260 + dt.ph)*.05, c = Pq(p, (dt.off + wob)*sc.w), o = 0;
       let al = 1; if (dt.side === 'd' && sc.cap && f > .52) al = 1 - ez((f-.52)/.2);
       if (f >= dt.die){ if (!dt.dead){ dt.dead = true; dt.dieAt = t; } const q = (t-dt.dieAt)/380; if (q >= 1) return; al *= 1 - q; ctx.globalAlpha = al; ctx.strokeStyle = '#ff5a4a'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(c.x + vx*o, c.y + vy*o, 7 + 14*q, 0, 6.283); ctx.stroke(); }
       if (al <= .02) return;
@@ -216,7 +249,9 @@ const UI = (function(){
       }
       if (kd === 'aura'){ const r = ((t + ph) % 1200)/1200; ctx.globalAlpha = (1-r)*.7*al; ctx.strokeStyle = '#ffd400'; ctx.beginPath(); ctx.arc(x, y, 9 + r*26, 0, 6.283); ctx.stroke(); } });
     ctx.globalAlpha = sc.ranged ? 0 : 1; ctx.strokeStyle = sc.rec ? '#ffd400' : '#ff6b5e'; ctx.lineWidth = 2.4; ctx.setLineDash([6,4]); ctx.lineDashOffset = -(t/60)%10;
-    ctx.beginPath(); ctx.moveTo(c0.x + vx*sc.w*k*1.4, c0.y + vy*sc.w*k*1.4); ctx.lineTo(c0.x - vx*sc.w*k*1.4, c0.y - vy*sc.w*k*1.4); ctx.stroke(); ctx.setLineDash([]); ctx.restore();
+    { const fp = frontPts(sc, pl, t).map(w => ({x:w.x*k + S.tx, y:w.y*k + S.ty})), tr = () => { ctx.beginPath(); ctx.moveTo(fp[0].x, fp[0].y); for (let i = 1; i < fp.length-1; i++) ctx.quadraticCurveTo(fp[i].x, fp[i].y, (fp[i].x+fp[i+1].x)/2, (fp[i].y+fp[i+1].y)/2); ctx.lineTo(fp[fp.length-1].x, fp[fp.length-1].y); };
+      const ga = ctx.globalAlpha; ctx.lineJoin = 'round'; ctx.setLineDash([]); ctx.globalAlpha = ga*.25; ctx.lineWidth = 7; tr(); ctx.stroke(); ctx.globalAlpha = ga; ctx.lineWidth = 2.4; ctx.setLineDash([6,4]); tr(); ctx.stroke(); ctx.setLineDash([]); }
+    ctx.restore();
     if (f > .55 && !sc.capSet && sc.ranged){ sc.capSet = 1; const nm = PM[e.loc].n, Do2 = G.actors[e.do], Ao2 = G.actors[e.ao]; $('#cineCap').textContent = `🏁 ${nm}: ${Do2 ? Do2.name : 'inimigo'} perdeu ${e.d||0} unidade(s)${e.a ? ' · '+(Ao2 ? Ao2.name : 'atacante')+' perdeu '+e.a : ''}${e.ic ? ' · míssil interceptado' : ''}`; }
     else if (f > .55 && !sc.capSet){ sc.capSet = 1; const nm = PM[e.loc].n; $('#cineCap').textContent = sc.cap ? (sc.rec ? `🚩 Reconquista de ${nm}!` : `🚩 ${nm} tomada!`) : (e.d/Math.max(1,e.d0) > e.a/Math.max(1,e.a0) ? '⚔️ Defesa abalada, mas a província resiste' : '🛡️ Ataque repelido'); }
   }
