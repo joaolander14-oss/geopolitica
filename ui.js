@@ -73,13 +73,19 @@ const UI = (function(){
 
   /* ---------- cores ---------- */
   function lerpCol(t, a, b){ return `rgb(${Math.round(a[0]+(b[0]-a[0])*t)},${Math.round(a[1]+(b[1]-a[1])*t)},${Math.round(a[2]+(b[2]-a[2])*t)})`; }
+  /* névoa de guerra: informação que o jogador tem sobre outras nações */
+  const meId = () => { const m = Game.curActor(); return m ? m.id : null; };
+  const intelOf = id => { const m = meId(); return m ? Game.intel(m, id) : 2; };
+  const fuzz = (v, id) => { let h = 0; for (const c of id) h = (h*31 + c.charCodeAt(0)) % 997; return v*(1 + ((h % 31) - 15)/100); };
+  const approx = v => { const e = Math.pow(10, Math.max(0, Math.floor(Math.log10(Math.max(1,v))) - 1)); return (Math.round(v/e)*e).toLocaleString('pt-BR'); };
+  const powTxt = x => { const l = intelOf(x.id), p = Game.power(x); return l >= 2 ? Math.round(p).toLocaleString('pt-BR') : l === 1 ? '≈ '+approx(fuzz(p, x.id)) : '❓'; };
   function ownerColor(oid, me){
     const A = G.actors[oid]; if (!A) return '#444';
     if (A.out) return '#141c26';
     const mode = S.mode;
     if (mode==='politico'||mode==='tropas'||mode==='construcoes'){ return (A.vassalOf && G.actors[A.vassalOf]) ? G.actors[A.vassalOf].color : A.color; }
     if (mode==='pib'){ const v = Math.log10(Math.max(1,Game.actorGdp(A))); return lerpCol(Math.min(1,Math.max(0,(v-.7)/4)), [30,50,80],[240,200,70]); }
-    if (mode==='militar'){ const v = Math.log10(Math.max(1,Game.power(A))); return lerpCol(Math.min(1,Math.max(0,(v-.3)/3.8)), [40,45,70],[230,70,60]); }
+    if (mode==='militar'){ const l = me && oid!==me.id ? Game.intel(me.id, oid) : 2; if (l < 1) return '#2a303b'; const v = Math.log10(Math.max(1, l >= 2 ? Game.power(A) : fuzz(Game.power(A), oid))); return lerpCol(Math.min(1,Math.max(0,(v-.3)/3.8)), [40,45,70],[230,70,60]); }
     if (mode==='governo') return GOVCOL[A.gov] || '#555';
     if (mode==='relacao'){
       if (!me) return '#555'; if (oid===me.id) return '#4a9be0';
@@ -385,7 +391,7 @@ const UI = (function(){
       const x = sx(id), y0 = sy(id) + (yOff||0); if (x<-30||x>S.W+30||y0<-20||y0>S.H+20) return;
       const byO = {}; L.g.forEach(g => { (byO[g.o] = byO[g.o] || {n:0, best:null, bv:0}); const o = byO[g.o]; o.n += g.n; const v = g.n*UNITS[g.t].pts; if (v > o.bv){ o.bv = v; o.best = g.t; } });
       let i = 0;
-      for (const o in byO){ if (i>1) break; const A = G.actors[o]; if (!A) continue;
+      for (const o in byO){ if (i>1) break; const A = G.actors[o]; if (!A) continue; if (me && o!==me.id && Game.intel(me.id, o) < 1) continue;
         const st = byO[o], n = st.n, txt = n>=1000 ? (n/1000).toFixed(1)+'k' : ''+n;
         const cy = y0 + i*26 - 4; const mine = me && o===me.id; const hostile = me && Game.atWar(me.id,o);
         const friendly = me && !hostile && !mine && Game.isFriendly(me.id, o);
@@ -409,7 +415,7 @@ const UI = (function(){
       if (k < 7){ // um marcador por nação (total), no zoom médio
         const agg = {};
         for (const p of PROVS){ G.prov[p.id].g.forEach(g => { const o = agg[g.o] = agg[g.o] || {}; o[g.t] = (o[g.t]||0) + g.n; }); }
-        for (const o in agg){ const A = G.actors[o]; if (!A || A.out) continue; badge(A.capP, {g:Object.keys(agg[o]).map(t => ({o, t, n:agg[o][t]}))}, 22); }
+        for (const o in agg){ const A = G.actors[o]; if (!A || A.out) continue; if (me && o!==me.id && Game.intel(me.id, o) < 1) continue; badge(A.capP, {g:Object.keys(agg[o]).map(t => ({o, t, n:agg[o][t]}))}, 22); }
       } else for (const p of PROVS){ const P = G.prov[p.id]; if (P.g.length) badge(p.id, P); }
     }
     if (k >= 1.6 || S.mode==='tropas') for (const z in G.sea){ const L = G.sea[z]; if (L.g.length) badge(z, L); }
@@ -747,9 +753,9 @@ const UI = (function(){
   function tabPesquisa(a){
     const gain = Game.rpGain(a), tgt = a.rtarget ? TECHBY[a.rtarget] : null, have = a.rp || 0;
     let h = `<div class="grid"><div class="card"><div class="l">Pontos de pesquisa</div><div class="v">${Math.round(have)}</div><div class="small muted">+${gain.toFixed(1)} por mês (orçamento ${tenths(a.bud.tech)})</div></div>
-      <div class="card"><div class="l">Era (tecnologia)</div><div class="v">${a.tech.toFixed(2)}</div><div class="small muted">libera tecnologias das eras ≤ ${Math.floor(a.tech)}</div></div></div>
-    <div class="card" style="margin:6px 0">${tgt ? `<div class="small">🔬 Pesquisando: <b>${tgt.ico} ${tgt.n}</b> — ${Math.round(have)}/${techCost(tgt)} pontos</div>${bar(Math.min(have, techCost(tgt)), techCost(tgt), '#5db3c9')}<div class="small muted">Conclui em ~${Math.max(0, Math.ceil((techCost(tgt)-have)/Math.max(.1,gain)))} meses.</div>` : '<div class="small gold">Nenhuma pesquisa em andamento — escolha uma tecnologia abaixo. Os pontos continuam acumulando.</div>'}
-      <div class="small muted">Os pontos vêm do orçamento de pesquisa (aba Economia). As tecnologias da era atual são independentes do número de tecnologia geral, que continua subindo e liberando unidades e eras.</div></div>`;
+      <div class="card"><div class="l">Nível científico</div><div class="v">${a.tech.toFixed(2)}</div><div class="small muted">encarece a pesquisa em +${Math.round((.8+.08*a.tech-1)*100)}%; quem libera unidades e prédios é a árvore</div></div></div>
+    <div class="card" style="margin:6px 0">${tgt ? `<div class="small">🔬 Pesquisando: <b>${tgt.ico} ${tgt.n}</b> — ${Math.round(have)}/${Game.techCostFor(a,tgt)} pontos</div>${bar(Math.min(have, Game.techCostFor(a,tgt)), Game.techCostFor(a,tgt), '#5db3c9')}<div class="small muted">Conclui em ~${Math.max(0, Math.ceil((Game.techCostFor(a,tgt)-have)/Math.max(.1,gain)))} meses.</div>` : '<div class="small gold">Nenhuma pesquisa em andamento — escolha uma tecnologia abaixo. Os pontos continuam acumulando.</div>'}
+      <div class="small muted">Os pontos vêm do orçamento de pesquisa (aba Economia). Quem desbloqueia unidades, prédios e mísseis é a árvore: cada nível de unidade exige uma quantidade de tecnologias concluídas (militar para tropas e mísseis, economia para prédios econômicos, ciência para governo e projetos). O nível científico geral só deixa a pesquisa mais cara.</div></div>`;
     const NW = 150, NH = 78, GX = 46, GY = 12;
     TRACKS.forEach(tr => {
       const ts = TECHS.filter(t => t.trk===tr.id), pos = {}, used = {};
@@ -769,7 +775,7 @@ const UI = (function(){
         lines += `<path d="M${x1},${y1} C${mx},${y1} ${mx},${y2} ${x2},${y2}" class="tl ${st}"/>`; }); });
       ts.forEach(T => { const st = stateOf(T), err = st==='done' ? '' : Game.techErr(a, T);
         nodes += `<div class="tnode2 ${st}" style="left:${px(T)}px;top:${py(T)}px;width:${NW}px;height:${NH}px" ${st==='open' ? `data-a="rtech" data-id="${T.id}"` : ''} title="${T.d}${err?' — '+err:''}">
-          <div class="tn">${st==='done'?'✔':st==='tgt'?'🔬':T.ico} ${T.n}</div><div class="small muted">${st==='done'?'concluída':techCost(T)+' pts'}${T.grp?' · 🔀 escolha uma':''}</div><div class="small tdesc">${T.d}</div></div>`; });
+          <div class="tn">${st==='done'?'✔':st==='tgt'?'🔬':T.ico} ${T.n}</div><div class="small muted">${st==='done'?'concluída':Game.techCostFor(a,T)+' pts'}${T.grp?' · 🔀 escolha uma':''}</div><div class="small tdesc">${T.d}</div></div>`; });
       h += `<h3>${tr.ico} ${tr.n}</h3><div class="tscroll"><div class="tcanvas" style="width:${Wd}px;height:${Ht}px">${eras}<svg width="${Wd}" height="${Ht}" class="tsvg">${lines}</svg>${nodes}</div></div>`;
     });
     h += '<div class="small muted">↔ Role para os lados: as eras avançam para a direita, caminhos paralelos ficam lado a lado e as linhas ligam cada pré-requisito à tecnologia que ele libera. 🔀 = doutrinas excludentes (escolher uma bloqueia as outras).</div>';
@@ -798,8 +804,8 @@ const UI = (function(){
     if (!a.rtarget) alerts.push(['gold', '🔬 Nenhuma pesquisa em andamento.']); if (!a.projq && a.treasury > inc*14) alerts.push(['muted', '🏛️ Caixa folgado: considere um projeto nacional.']);
     const wars = Game.warsOf(a.id), pw = Game.power(a);
     const threats = Game.liveActors().filter(x => x.id!==a.id && !x.vassalOf).map(x => { const hostile = Game.atWar(a.id, x.id), near = a.prov.reduce((m,p) => Math.min(m, x.prov.reduce((mm,q) => Math.min(mm, Game.pdist(p,q)), 99)), 99);
-      return {x, hostile, near, ratio:Game.power(x)/Math.max(1,pw), op:Game.opinion(x.id, a.id)}; })
-      .filter(t => t.hostile || (t.near < 14 && (t.op < -20 || t.ratio > 1.2))).sort((p,q) => (q.hostile-p.hostile) || (q.ratio-p.ratio)).slice(0,6);
+      const lv = Game.intel(a.id, x.id); return {x, hostile, near, lv, ratio:(lv>=2 ? Game.power(x) : lv===1 ? fuzz(Game.power(x), x.id) : 0)/Math.max(1,pw), op:Game.opinion(x.id, a.id)}; })
+      .filter(t => t.hostile || (t.lv >= 1 && t.near < 14 && (t.op < -20 || t.ratio > 1.2))).sort((p,q) => (q.hostile-p.hostile) || (q.ratio-p.ratio)).slice(0,6);
     const ep = a.goal ? Game.endingProgress(a.id) : null, T = a.rtarget ? TECHBY[a.rtarget] : null;
     return `<h3>🧭 Visão geral — ${a.name}</h3>
     <div class="grid"><div class="card"><div class="l">Saldo mensal</div><div class="v ${balance(a)>=0?'ok':'bad'}">${balance(a)>=0?'+':'−'}${fmt(Math.abs(balance(a)))}</div><div class="small muted">tesouro ${fmt(a.treasury)}</div></div>
@@ -809,12 +815,12 @@ const UI = (function(){
     ${qliHtml(a)}
     <h3>⚠️ Alertas</h3>${alerts.length ? alerts.map(x => `<div class="small ${x[0]}">${x[1]}</div>`).join('') : '<div class="small ok">Tudo sob controle.</div>'}
     <h3>🔬 Pesquisa e projeto</h3>
-    <div class="card"><div class="small">${T ? `Pesquisando <b>${T.ico} ${T.n}</b>: ${Math.round(a.rp||0)}/${techCost(T)}` : '<span class="gold">Sem pesquisa em andamento.</span>'} <a href="#" data-a="tab" data-t="pesquisa">abrir árvore</a></div>
+    <div class="card"><div class="small">${T ? `Pesquisando <b>${T.ico} ${T.n}</b>: ${Math.round(a.rp||0)}/${Game.techCostFor(a,T)}` : '<span class="gold">Sem pesquisa em andamento.</span>'} <a href="#" data-a="tab" data-t="pesquisa">abrir árvore</a></div>
       <div class="small">${a.projq ? `🏛️ Projeto: <b>${WONDERS[a.projq.id].ico} ${WONDERS[a.projq.id].n}</b> — ${a.projq.left} mês(es)` : 'Sem projeto nacional em obras.'} <a href="#" data-a="tab" data-t="nacao">ver projetos</a></div>
       <div class="small muted">Tecnologia ${a.tech.toFixed(2)} · ${Object.keys(a.techs||{}).length} tecnologias · ${Object.keys(a.proj||{}).length} projetos concluídos</div></div>
     <h3>⚔️ Guerras e ameaças</h3>
     ${wars.length ? wars.map(w => `<div class="small">⚔️ ${Game.nm(w.leadA)} × ${Game.nm(w.leadD)} — placar ${w.score>0?'+':''}${Math.round(w.score)} · ${G.turn-w.start} meses</div>`).join('') : '<div class="small ok">Em paz.</div>'}
-    ${threats.filter(t => !t.hostile).map(t => `<div class="small"><span class="${t.ratio>1.2?'bad':'muted'}">🎯 ${t.x.name}</span>: poder ×${t.ratio.toFixed(1)} do seu · ${Math.round(t.near)}° de distância · opinião ${Math.round(t.op)}</div>`).join('')}
+    ${threats.filter(t => !t.hostile).map(t => `<div class="small"><span class="${t.ratio>1.2?'bad':'muted'}">🎯 ${t.x.name}</span>: poder ${t.lv>=2 ? '×'+t.ratio.toFixed(1) : '≈ ×'+t.ratio.toFixed(1)} do seu · ${Math.round(t.near)}° de distância · opinião ${Math.round(t.op)}</div>`).join('')}
     ${ep && ep.frac !== undefined ? `<h3>🏆 Objetivo</h3><div class="small">${(Game.endingDef(a.goal)||{}).nome||''}: <b>${Math.round(Math.min(1,ep.frac)*100)}%</b></div>${bar(Math.min(1,ep.frac)*100,100,'var(--ac)')}` : ''}`;
   }
   /* ----- Economia ----- */
@@ -979,7 +985,7 @@ const UI = (function(){
         ${(w.leadA===a.id||w.leadD===a.id)?`<div class="row"><button class="small" data-a="peace" data-w="${w.id}">🕊️ Propor paz</button></div>`:'<div class="small muted">Só o líder do lado negocia a paz.</div>'}
         ${w.pending?'<div class="gold small">⏳ Aguardando você decidir os termos de paz.</div>':''}</div>`;
     });
-    h += `<h3>Maiores potências militares</h3><div class="list">${rank.slice(0,10).map((x,i)=>`<div><span style="width:22px" class="muted">${i+1}</span><span class="grow">${x.name}</span><span class="muted small">${Math.round(Game.power(x)).toLocaleString('pt-BR')} ${x.mis&&x.mis.nuclear?'☢️'+x.mis.nuclear:''}</span></div>`).join('')}</div>`;
+    h += `<h3>Maiores potências militares</h3><div class="small muted">❓ = sem informação (fronteira, aliança, guerra, espionagem ou reconhecimento revelam números exatos).</div><div class="list">${rank.slice(0,10).map((x,i)=>`<div><span style="width:22px" class="muted">${i+1}</span><span class="grow">${x.name}</span><span class="muted small">${powTxt(x)} ${intelOf(x.id)>=2 && x.mis&&x.mis.nuclear?'☢️'+x.mis.nuclear:''}</span></div>`).join('')}</div>`;
     return h;
   }
 
@@ -995,7 +1001,7 @@ const UI = (function(){
     h += `<div class="grid">
       <div class="card"><div class="l">PIB</div><div class="v">${fmt(T.c.gdp)}</div></div>
       <div class="card"><div class="l">População</div><div class="v">${fmtPop(T.c.pop)}</div></div>
-      <div class="card"><div class="l">Tropas</div><div class="v">${ut.n} <small>poder ${Math.round(Game.power(T))}</small></div></div>
+      <div class="card"><div class="l">Tropas</div><div class="v">${intelOf(T.id)>=2 ? ut.n : '❓'} <small>poder ${powTxt(T)}</small></div>${intelOf(T.id)<2 ? '<div class="small muted">Sem informação exata: use 🕵️ Espionar ou reconhecimento aéreo.</div>' : ''}</div>
       <div class="card"><div class="l">Tecnologia${T.mis.nuclear?' · ☢️':''}</div><div class="v">${T.tech.toFixed(1)} <small>${T.mis.nuclear?'· '+T.mis.nuclear+' mísseis nucleares':''}</small></div></div>
       <div class="card"><div class="l">Estabilidade</div><div class="v" style="color:${colStab(T.stab)}">${Math.round(T.stab)}</div></div>
       <div class="card"><div class="l">Infâmia</div><div class="v ${T.infamy>30?'bad':''}">${Math.round(T.infamy)}</div></div></div>
@@ -1025,7 +1031,7 @@ const UI = (function(){
     const callAl = Game.alliesOf(T.id).filter(x => G.actors[x] && x!==a.id).map(Game.nm);
     h += `<div class="small">${cb?`<span class="ok">Casus belli: ${cb}</span>`:'<span class="bad">Sem casus belli: +8 infâmia e relações pioram.</span>'}${betr?`<br><span class="bad">${betr}</span>`:''}${callAl.length?`<br>Aliados que podem intervir: ${callAl.join(', ')}`:''}</div>
       <div class="row"><button class="danger" data-a="war" ${err?'disabled title="'+err+'"':''}>⚔️ Declarar guerra a ${T.name}</button></div>${err?`<div class="small muted">${err}</div>`:''}
-      <div class="small muted">Força: você ${Math.round(Game.power(a))} × ${Math.round(Game.power(T))} deles.</div>
+      <div class="small muted">Força: você ${Math.round(Game.power(a))} × ${powTxt(T)} deles.</div>
       <h3>Operações secretas</h3><div class="small muted">Intervalo de ${Math.max(1,3-Math.floor(a.bs.spy))} meses. ${a.cd.spy>0?'<b>Recesso: '+a.cd.spy+'m</b>':''}</div>`;
     Object.keys(Game.SPY).forEach(k => { const s = Game.SPY[k]; const cost = Math.max(.08, a.inc*s.cost*.35);
       h += `<div class="law"><div class="row"><div class="grow"><div class="n">${s.ico} ${s.nome}</div><div class="d">${s.desc}</div></div><div style="text-align:right"><button class="small" data-a="spy" data-o="${k}" ${a.cd.spy>0?'disabled':''}>${fmt(cost)}</button><div class="small muted">risco ${Math.round(s.risk*100)}%+</div></div></div></div>`; });
@@ -1267,7 +1273,7 @@ const UI = (function(){
     }
     if (others.length){
       const byO = {}; others.forEach(g => (byO[g.o] = byO[g.o]||[]).push(g));
-      for (const o in byO){ const A = G.actors[o]; const hostile = a && A && Game.atWar(a.id, o);
+      for (const o in byO){ const A = G.actors[o]; const hostile = a && A && Game.atWar(a.id, o); if (a && !hostile && Game.intel(a.id, o) < 1){ h += `<div class="law"><div class="n">${A?A.name:'?'}</div><div class="small muted">❓ forças desconhecidas (sem informação sobre esta nação)</div></div>`; continue; }
         h += `<div class="law"><div class="n">${A?A.name:'?'} ${hostile?'<span class="bad small">(inimigo)</span>':''}</div><div class="chips">${byO[o].map(g => (hostile && UNITS[g.t].stealth) ? '<span>❓ unidade oculta</span>' : `<span>${UNITS[g.t].ico} ${UNITS[g.t].n}: ${g.n}</span>`).join('')}</div></div>`; }
     }
     return h;

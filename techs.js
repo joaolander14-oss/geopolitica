@@ -44,4 +44,4 @@ const TECHS = [
   {id:'s9', trk:'sci', era:9, n:'Fronteira científica',      ico:'🚀', req:['s8','s6'], fx:{tech:.2}, d:'+20% de pesquisa.'}
 ];
 const TECHBY = {}; TECHS.forEach(t => TECHBY[t.id] = t);
-const techCost = T => 40 + 25*T.era;
+const techCost = T => 40 + 25*T.era;   // custo base; o nível científico do país encarece (Game.techCostFor)   // custo base; o nível científico do país encarece (Game.techCostFor)

@@ -261,6 +261,7 @@ const Game = (function(){
     const gpc = gdp*1e9/Math.max(1,pop);
     a.tech = clamp(1+Math.log10(Math.max(300,gpc)/300)*2.35, 1, 8.5);
     if (NUKES[a.id]) a.tech = Math.max(a.tech, 5);
+    grantTechs(a, Math.floor(a.tech));
     const inc = gdp/12*a.tax;
     let k = MIL_K[a.id] ? MIL_K[a.id] : Math.pow(pop/1e6, .72)*10.5*g.mil;
     k = Math.min(k, Math.max(.6, inc*.2/upkeepK(gpc,a.tech)*2.4));
@@ -394,16 +395,27 @@ const Game = (function(){
   function startProject(aid, id){
     const a = G.actors[aid], W = WONDERS[id]; if (!a || !W) return {ok:false, msg:'Projeto inválido.'};
     if (a.proj && a.proj[id]) return {ok:false, msg:'Já concluído.'}; if (a.projq) return {ok:false, msg:'Já há um projeto em andamento.'};
-    if (a.tech < W.tech) return {ok:false, msg:`Requer tecnologia ${W.tech}.`};
+    if (!techOK(a, W.tech, 'sci')) return {ok:false, msg:techMsg(W.tech,'sci')};
     const cost = Math.max(.1, a.inc*W.cost); if (a.treasury < cost) return {ok:false, msg:`Custa ${fmt(cost)}.`};
     a.treasury -= cost; a.projq = {id, left:W.time}; log(`🏗️ ${a.name} iniciou o projeto nacional: ${W.ico} ${W.n} (${W.time} meses).`, 'build', [aid], a.human<0);
     return {ok:true, msg:`Projeto iniciado: ${W.n}, conclui em ${W.time} meses.`};
   }
   /* pesquisa: pontos acumulados pelo orçamento de pesquisa; o jogador escolhe a tecnologia-alvo */
-  const rpGain = a => (a.bud.tech||0)*100*GOVS[a.gov].tech*(1+.02*(a.tech-1));
+  const rpGain = a => (a.bud.tech||0)*100*GOVS[a.gov].tech;
+  const techCostFor = (a, T) => Math.round(techCost(T)*(.8 + .08*a.tech));      // o nível científico só encarece a pesquisa
+  const techCount = (a, trk) => Object.keys(a.techs||{}).filter(id => TECHBY[id] && TECHBY[id].trk===trk).length;
+  const techOK = (a, need, trk) => { need = Math.ceil(need); return need <= 1 || techCount(a, trk||'mil') >= need-1; };
+  const techMsg = (need, trk) => `Exige ${Math.ceil(need)-1} tecnologias da árvore ${TRACKS.find(t => t.id===(trk||'mil')).n} (aba Pesquisa).`;
+  const catTrk = c => c==='mil' ? 'mil' : c==='gov' ? 'sci' : 'eco';
+  function grantTechs(a, lvl){
+    a.techs = a.techs || {};
+    TRACKS.forEach(tr => { TECHS.filter(t => t.trk===tr.id).sort((x,y) => x.era-y.era).forEach(T => {
+      if (T.era > lvl || a.techs[T.id] || (T.req||[]).some(r => !a.techs[r])) return;
+      if (T.grp){ const sib = TECHS.filter(o => o.grp===T.grp); if (sib.some(o => a.techs[o.id])) return; a.techs[pick(sib).id] = 1; return; }
+      a.techs[T.id] = 1; }); });
+  }
   function techErr(a, T){
     if (a.techs && a.techs[T.id]) return 'Já pesquisada.';
-    if (a.tech < T.era) return `Exige tecnologia ${T.era} (você tem ${a.tech.toFixed(1)}).`;
     const miss = (T.req||[]).filter(r => !(a.techs && a.techs[r])); if (miss.length) return 'Exige: '+miss.map(r => TECHBY[r].n).join(', ')+'.';
     if (T.grp){ const o = TECHS.find(x => x.grp===T.grp && a.techs && a.techs[x.id]); if (o) return `Excluída pela escolha: ${o.n}.`; }
     return '';
@@ -411,14 +423,32 @@ const Game = (function(){
   function setResearch(aid, id){
     const a = G.actors[aid], T = TECHBY[id]; if (!a || !T) return {ok:false, msg:'Tecnologia inválida.'};
     const e = techErr(a, T); if (e) return {ok:false, msg:e};
-    a.rtarget = id; return {ok:true, msg:`Pesquisando: ${T.n} (${techCost(T)} pontos; você tem ${Math.round(a.rp||0)}).`};
+    a.rtarget = id; return {ok:true, msg:`Pesquisando: ${T.n} (${techCostFor(a,T)} pontos; você tem ${Math.round(a.rp||0)}).`};
   }
   function researchStep(a){
     a.techs = a.techs || {}; a.rp = (a.rp||0) + rpGain(a);
     if (a.rtarget){ const T = TECHBY[a.rtarget];
       if (!T || techErr(a, T)) a.rtarget = null;
-      else if (a.rp >= techCost(T)){ a.rp -= techCost(T); a.techs[T.id] = 1; a.rtarget = null;
+      else if (a.rp >= techCostFor(a,T)){ a.rp -= techCostFor(a,T); a.techs[T.id] = 1; a.rtarget = null;
         log(`🔬 ${a.name} concluiu a pesquisa: ${T.ico} ${T.n}.`, 'build', [a.id], a.human<0); } }
+  }
+  /* névoa de guerra: nível de informação que 'vid' tem sobre 'tid' (2 exata, 1 estimativa, 0 nada) */
+  let _ic = {}, _icT = -1, _recon = {};
+  function reconLocs(vid){
+    if (_recon[vid]) return _recon[vid]; const out = [];
+    for (const id of allLocs()){ const L = LOC(id); if (L.g.some(g => g.o===vid && g.n>0 && UNITS[g.t].recon)) out.push(id); }
+    return _recon[vid] = out;
+  }
+  function intel(vid, tid){
+    if (G.turn !== _icT){ _ic = {}; _recon = {}; _icT = G.turn; }
+    const key = vid+'|'+tid; if (key in _ic) return _ic[key];
+    const V = G.actors[vid], T = G.actors[tid]; let lv = 0;
+    if (!V || !T) lv = 0;
+    else if (vid===tid || V.vassalOf===tid || T.vassalOf===vid || hasTr('alliance',vid,tid) || atWar(vid,tid) || (V.intelUntil && V.intelUntil[tid] > G.turn)) lv = 2;
+    else if (V.prov.some(p => PM[p].a.some(n => G.prov[n] && G.prov[n].o===tid))) lv = 2;
+    else if (reconLocs(vid).some(l => pdist(l, T.capP) <= 35)) lv = 2;
+    else if (hasTr('nap',vid,tid) || hasTr('trade',vid,tid) || (V.bs && V.bs.spy >= 1) || CM[V.cap].cont===CM[T.cap].cont || majors().includes(tid)) lv = 1;
+    return _ic[key] = lv;
   }
   function destroyBuilding(a, t){ for (const pid of a.prov){ const P = G.prov[pid], i = P.b.indexOf(t); if (i >= 0){ P.b.splice(i,1); if (P.bl) delete P.bl[t]; return pid; } } return null; }
   function takeLoan(aid, src){
@@ -537,7 +567,7 @@ const Game = (function(){
     return m;
   }
   function recalc(a, S){
-    FISC.ensure(a); FISC.turn = G.turn;
+    FISC.ensure(a); if (!a.techs) grantTechs(a, Math.floor(a.tech)); FISC.turn = G.turn;
     a.bs = bsum(a);
     const g = GOVS[a.gov], m = mods(a);
     let gdp=0, pop=0;
@@ -1020,7 +1050,7 @@ const Game = (function(){
     if (ok){
       switch(op){
         case 'propaganda': addOp(to,from,15); msg=`Propaganda eficaz: opinião de ${T.name} melhorou.`; break;
-        case 'espionar': { const g = Math.max(0, T.tech-A.tech); A.tech += g>0?.06:0; msg=`Relatório: ${T.name} tem ${Math.round(T.army)}k soldados, tecnologia ${T.tech.toFixed(1)}, tesouro ${fmt(T.treasury)}, estabilidade ${Math.round(T.stab)}.`; break; }
+        case 'espionar': { A.intelUntil = A.intelUntil || {}; A.intelUntil[to] = G.turn + 12; const g = Math.max(0, T.tech-A.tech); A.tech += g>0?.06:0; msg=`(Informações exatas sobre ${T.name} por 12 meses.) Relatório: ${T.name} tem ${Math.round(T.army)}k soldados, tecnologia ${T.tech.toFixed(1)}, tesouro ${fmt(T.treasury)}, estabilidade ${Math.round(T.stab)}.`; break; }
         case 'sabotar': T.prov.forEach(p => G.prov[p].gdp *= .97); T.treasury -= Math.max(0,T.treasury)*.08; msg=`Sabotagem bem-sucedida em ${T.name}: −3% do PIB.`; break;
         case 'protestos': T.stab -= 10; msg=`Protestos eclodem em ${T.name} (−10 estabilidade).`; break;
         case 'golpe': { const p = clamp(.08 + (55-T.stab)/120 + (GOVS[T.gov].lib<.3?.08:0) - (T.leaders.defesa.loyal-50)/400, .03, .6); if (rnd()<p){ coup(to, from); msg=`💥 O golpe derrubou o governo de ${T.name}!`; } else msg=`O golpe contra ${T.name} fracassou.`; break; }
@@ -1101,8 +1131,8 @@ const Game = (function(){
     if (d.coast && !isCoast(pid)) return 'Só em província costeira.';
     if (BMAT[t] && !ECO.has(a, BMAT[t])) return 'Faltam materiais: '+ECO.missing(a, BMAT[t]);
     if (d.lim){ let c = 0; a.prov.forEach(p => { if (G.prov[p].b.includes(t)) c++; if (G.prov[p].cq && G.prov[p].cq.t===t) c++; }); if (c >= d.lim) return `Limite de ${d.lim} por nação.`; }
-    if (t==='silo' && a.tech < 5) return 'Exige tecnologia 5.';
-    if (d.techreq && a.tech < d.techreq) return `Exige tecnologia ${d.techreq}.`;
+    if (t==='silo' && !techOK(a,5,'mil')) return techMsg(5,'mil');
+    if (d.techreq && !techOK(a, d.techreq, catTrk(d.cat))) return techMsg(d.techreq, catTrk(d.cat));
     return null;
   }
   function buildBuilding(aid, pid, t){
@@ -1118,7 +1148,7 @@ const Game = (function(){
     if (!P.b.includes(t)) return 'Não existe aqui.';
     if (P.cq) return 'Já há uma obra em andamento aqui.';
     const lv = blv(pid, t); if (lv >= 3) return 'Nível máximo (3).';
-    if (a.tech < LVL_TECH[lv+1]) return `Nível ${lv+1} exige tecnologia ${LVL_TECH[lv+1]}.`;
+    if (!techOK(a, LVL_TECH[lv+1], 'eco')) return `Nível ${lv+1}: ${techMsg(LVL_TECH[lv+1],'eco')}`;
     if (BMAT[t] && !ECO.has(a, BMAT[t])) return 'Faltam materiais: '+ECO.missing(a, BMAT[t]);
     return null;
   }
@@ -1149,7 +1179,7 @@ const Game = (function(){
     const U = UNITS[t];
     if (U.only && !U.only.includes(a.cap) && !a.unl[t]) return 'Exclusiva de '+U.only.map(c=>CM[c]?CM[c].name:c).join(', ')+'.';
     if (U.rare && !a.unl[t]) return 'Rara: desbloqueie (tela de desbloqueios) ou encontre ao capturar províncias.';
-    if (a.tech < U.tech) return `Exige tecnologia ${U.tech}.`;
+    if (!techOK(a, U.tech, 'mil')) return techMsg(U.tech,'mil');
     return null;
   }
   const docCost = (a, t) => { const D = DOCTRINES[a.doc]||{}; let m = 1 + (D.cost||0); const u = D.u && D.u[t]; if (u && u.cost) m += u.cost; if (t==='mil' && a.laws.controle_armas) m += .2; return Math.max(.3, m); };
@@ -1183,12 +1213,12 @@ const Game = (function(){
     const a = G.actors[aid], U = UNITS[t];
     if (!U.rare || a.unl[t]) return {ok:false, msg:'Já disponível.'};
     if (U.only && !U.only.includes(a.cap)) return {ok:false, msg:'Exclusiva de outros países (só por captura).'};
-    if (a.tech < U.tech) return {ok:false, msg:`Exige tecnologia ${U.tech}.`};
+    if (!techOK(a, U.tech, 'mil')) return {ok:false, msg:techMsg(U.tech,'mil')};
     const cost = unlockCost(a,t); if (a.treasury < cost) return {ok:false, msg:`Custa ${fmt(cost)}.`};
     a.treasury -= cost; a.unl[t] = 1; log(`🔓 ${a.name} desbloqueou ${U.n}.`, 'build', [aid], a.human<0);
     return {ok:true, msg:`${U.n} desbloqueado!`};
   }
-  const misAvail = (a, m) => { const M = MISSILES[m]; if (M.rare && !a.unl['m_'+m]) return 'Raro: desbloqueie primeiro.'; if (a.tech < M.tech) return `Exige tecnologia ${M.tech}.`; return null; };
+  const misAvail = (a, m) => { const M = MISSILES[m]; if (M.rare && !a.unl['m_'+m]) return 'Raro: desbloqueie primeiro.'; if (!techOK(a, M.tech, "mil")) return techMsg(M.tech, "mil"); return null; };
   const misCost = (a, m, n) => n*MISSILES[m].pts*ppNow(a)*1.5*FISC.costF(a);
   function canMakeMissile(aid, pid, m, n){
     const a = G.actors[aid], P = G.prov[pid];
@@ -1215,7 +1245,7 @@ const Game = (function(){
   function unlockMissile(aid, m){
     const a = G.actors[aid], M = MISSILES[m];
     if (!M.rare || a.unl['m_'+m]) return {ok:false, msg:'Já disponível.'};
-    if (a.tech < M.tech) return {ok:false, msg:`Exige tecnologia ${M.tech}.`};
+    if (!techOK(a, M.tech, 'mil')) return {ok:false, msg:techMsg(M.tech,'mil')};
     const cost = a.inc*6; if (a.treasury < cost) return {ok:false, msg:`Custa ${fmt(cost)}.`};
     a.treasury -= cost; a.unl['m_'+m] = 1; return {ok:true, msg:`${M.n} desbloqueado!`};
   }
@@ -1461,7 +1491,7 @@ const Game = (function(){
     else if (a.treasury > c.inc*10 && a.stab>45) inv += .05;
     FISC.ai(a, atW);
     if (!a.rtarget && rnd() < .15){ const ok = TECHS.filter(T => techErr(a,T) === ''); if (ok.length) a.rtarget = pick(ok).id; }
-    if (!a.projq && a.treasury > c.inc*30 && rnd() < .02){ const ok = Object.keys(WONDERS).filter(k => !(a.proj && a.proj[k]) && a.tech >= WONDERS[k].tech); if (ok.length) startProject(a.id, pick(ok)); }
+    if (!a.projq && a.treasury > c.inc*30 && rnd() < .02){ const ok = Object.keys(WONDERS).filter(k => !(a.proj && a.proj[k]) && techOK(a, WONDERS[k].tech, 'sci')); if (ok.length) startProject(a.id, pick(ok)); }
     if (a.treasury < -c.inc*3 && !(a.cd.loan>0)) takeLoan(a.id, 'fmi');
     if (!(a.cd.spy>0) && a.treasury > c.inc*2 && rnd() < .06){
       const foes = Object.values(G.actors).filter(x => !x.out && x.id!==a.id && !x.vassalOf && (atWar(a.id,x.id) || opinion(a.id,x.id) < -25 || (G.tension && G.tension[pk(a.id,x.id)])));
@@ -1619,7 +1649,7 @@ const Game = (function(){
     infra(a){ const cost=a.inc*3; if (a.treasury<cost) return `Custa ${fmt(cost)}.`; if (a.tm.some(t=>t.why==='Infraestrutura')) return 'Programa já em andamento.'; a.treasury-=cost; a.tm.push({k:'eco',v:.007,left:24,why:'Infraestrutura'}); return 'Obras: +0,7% crescimento por 2 anos.'; },
     expurgo(a){ if (a.leaders.defesa.loyal>=95) return 'Já são leais.'; const cost=a.inc*1.5; if (a.treasury<cost) return `Custa ${fmt(cost)}.`; a.treasury-=cost; a.leaders.defesa.loyal=Math.min(100,a.leaders.defesa.loyal+20); a.stab-=2; return 'Lealdade militar +20.'; },
     nuclear(a){ if ((a.mis.nuclear||0)>0 || a.unl.nuc) return 'Produza mísseis nucleares numa Fábrica de mísseis (tela de mísseis).';
-      if (a.nprog>0) return `Programa em curso (${a.nprog} meses).`; if (a.tech<4) return 'Requer tecnologia 4.'; const cost=a.inc*8; if (a.treasury<cost) return `Custa ${fmt(cost)}.`; a.treasury-=cost; a.nprog=24; a.infamy+=6; return 'Programa nuclear iniciado (24 meses). Ao final você recebe 2 mísseis nucleares e um silo.'; },
+      if (a.nprog>0) return `Programa em curso (${a.nprog} meses).`; if (!techOK(a,4,'mil')) return techMsg(4,'mil'); const cost=a.inc*8; if (a.treasury<cost) return `Custa ${fmt(cost)}.`; a.treasury-=cost; a.nprog=24; a.infamy+=6; return 'Programa nuclear iniciado (24 meses). Ao final você recebe 2 mísseis nucleares e um silo.'; },
     eleicao(a){ if (GOVS[a.gov].lib<.6) return 'Seu regime não tem eleições.'; const cost=a.inc*1.5; if (a.treasury<cost) return `Custa ${fmt(cost)}.`; a.treasury-=cost; a.appr+=8; return 'Campanha de popularidade: +8 de aprovação.'; },
     elec_antecip(a){ if (GOVS[a.gov].lib<.6) return 'Seu regime não tem eleições.'; a.nextElec = G.turn; return 'Eleições antecipadas convocadas para o próximo mês.'; },
     demitir(a, r){ if (!a.leaders[r] || r==='exec') return 'Não pode demitir.'; a.leaders[r] = genLeader(a,r); if (r==='leg'||r==='jud'){ if (GOVS[a.gov].lib<.6) a.leaders[r].loyal = ri(60,95); else a.stab -= 3; } return 'Novo titular nomeado.'; },
@@ -1688,14 +1718,14 @@ const Game = (function(){
   function load(){ try { const s = localStorage.getItem('geopolitica_save9'); if (!s) return false; G = JSON.parse(s); if (!G.sea) return false; ADJ = null; recalcAll(); return true; } catch(e){ return false; } }
   function hasSave(){ try { return !!localStorage.getItem('geopolitica_save9'); } catch(e){ return false; } }
 
-  const I_ = {gAdd, gCount, gTake, scan, scaleArmy, log, transferProv, removeActor, recalc, addOp, declareWar, pick, ri, clamp, setAdjDirty:()=>{ADJ=null;}, rndf:()=>rnd()};
+  const I_ = {EVENTS, destroyBuilding, coup, gAdd, gCount, gTake, scan, scaleArmy, log, transferProv, removeActor, recalc, addOp, declareWar, pick, ri, clamp, setAdjDirty:()=>{ADJ=null;}, rndf:()=>rnd()};
   return {
     _i: I_,
     get G(){ return G; }, CM, IDS, PM, BYC, COAST, newGame, simulateMonth, endTurn, save, load, hasSave,
     fmt, fmtPop, clamp, nm, opinion, baseOp, mods, recalc, recalcAll, power, actorGdp, worldTotals, ctlProvs, ctlCountries, endingProgress, endingsFor, endingDef, checkEndings, randomGoalFor,
     diploEval, proposeTreaty, breakTreaty, sanction, liftSanction, sendAid, makeVassal, hasTr, alliesOf, atWar, warsOf, getAdj, reach,
     casusBelli, canDeclare, declareWar, answerCall, manualPeace, applyTerms, spyOp, SPY, nukeStrike, coupRisk,
-    qualityIndex, setResearch, rpGain, techErr, takeLoan, upgradeUnits, upgradeUnitCost, mergeStacks, rush, setSpec, setAutoRef, startProject, lawChance, setLaw, changeGov, doAction, setBudget, fiscalPreset, setGoal, setAuto, loadState, applyPatch, ensurePool, appoint, swapRoles, refreshPool, fitScore, roleFx, ROLE_FIT, leaderName, titleOf, genLeader, eventInfo, resolveEvent, resolveTerms, pendingFor, acceptOffer, declineOffer,
+    intel, techCostFor, techCount, techOK, qualityIndex, setResearch, rpGain, techErr, takeLoan, upgradeUnits, upgradeUnitCost, mergeStacks, rush, setSpec, setAutoRef, startProject, lawChance, setLaw, changeGov, doAction, setBudget, fiscalPreset, setGoal, setAuto, loadState, applyPatch, ensurePool, appoint, swapRoles, refreshPool, fitScore, roleFx, ROLE_FIT, leaderName, titleOf, genLeader, eventInfo, resolveEvent, resolveTerms, pendingFor, acceptOffer, declineOffer,
     curActor, findPlayerActor, annex, secede, colorOf, log, tradeN, sanctionedBy, addOp, rnd,
     blv, canUpgrade, upgradeCost, upgradeBuilding, prospect, remFor, slotsOf, pmult, buildCost, canBuild, buildBuilding, demolish, trainCost, canTrain, trainUnit, disband, massBuild, planMove, moveTargets, moveUnits, gCount, isHostile, isFriendly, pdist, scan, transferProv, ppNow,
     unitAvail, unlockUnit, unlockCost, misAvail, misCost, canMakeMissile, makeMissile, unlockMissile, docCost, matFor,
