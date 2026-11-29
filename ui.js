@@ -101,7 +101,7 @@ const UI = (function(){
   const redraw = () => { dirty = true; };
   /* ---------- cenas de batalha (v4.8): reencenam o resultado já calculado pelo motor ---------- */
   const SCN = {q:[], cur:null, after:[], saved:null, off: localStorage.getItem('geo_cine') === '0'};
-  const SC_MS = 2300, _stripe = {};
+  const SC_MS = 5400, _stripe = {};
   function stripePat(c1, c2){
     const key = c1+'|'+c2; if (_stripe[key]) return _stripe[key];
     const c = document.createElement('canvas'); c.width = 12; c.height = 12; const x = c.getContext('2d'); x.fillStyle = c1; x.fillRect(0,0,12,12); x.fillStyle = c2;
@@ -115,6 +115,20 @@ const UI = (function(){
     if (SCN.saved){ viewTo(SCN.saved.k, SCN.saved.tx, SCN.saved.ty); SCN.saved = null; }
     const rep = SCN.after.shift(); SCN.after = []; if (rep) showReportNow(rep); redraw();
   }
+  const sumM = m => Object.values(m||{}).reduce((s,v)=>s+v,0);
+  function buildSide(side, m, lost){
+    const tot = sumM(m), lot = Math.max(1, Math.ceil(tot/22)), dots = [], info = {}, deadList = [];
+    Object.keys(m).filter(t => m[t] > 0).forEach(t => {
+      const lt = Math.min(m[t], (lost && lost[t]) || 0), partial = lt > 0 && lt < m[t]; let n = Math.max(1, Math.round(m[t]/lot)); if (partial) n = Math.max(2, n);
+      const dead = lt >= m[t] ? n : (lt > 0 ? Math.min(n-1, Math.max(1, Math.round(lt/lot))) : 0);
+      const mine = []; for (let i = 0; i < n; i++){ const dt = {side, t, off:(Math.random()-.5)*2, gap:0, die:Infinity, ph:Math.random()*6}; dots.push(dt); mine.push(dt); }
+      mine.sort(() => Math.random()-.5).slice(0, dead).forEach(dt => deadList.push(dt));
+      info[t] = {n0:m[t], lost:lt, dead:Math.min(dead, mine.length)};
+    });
+    dots.sort(() => Math.random()-.5).forEach((dt, i) => { dt.gap = .03 + (i/Math.max(1,dots.length))*.2 + Math.random()*.03; });
+    deadList.sort(() => Math.random()-.5).forEach((dt, j) => { dt.die = .2 + .42*((j + Math.random()*.9)/Math.max(1, deadList.length)); });
+    return {dots, info};
+  }
   function nextScene(){
     const e = SCN.q.shift(); if (!e){ endCine(); return; }
     if (!SCN.saved) SCN.saved = {k:S.k, tx:S.tx, ty:S.ty};
@@ -122,20 +136,32 @@ const UI = (function(){
     const me0 = Game.curActor(), x1 = LX(e.loc), y1 = LY(e.loc), x0 = e.from ? LX(e.from) : x1 - 6, y0 = e.from ? LY(e.from) : y1;
     const dx = x1-x0, dy = y1-y0, len = Math.hypot(dx,dy) || 6, ux = dx/len, uy = dy/len;
     const sx0 = x0 + ux*len*.2, sy0 = y0 + uy*len*.2, L = len*1.35;
-    const lotA = Math.max(1, Math.ceil(e.a0/22)), lotD = Math.max(1, Math.ceil(e.d0/22)), nA = Math.min(24, Math.max(3, Math.round(e.a0/lotA))), nD = Math.min(24, Math.max(3, Math.round(e.d0/lotD)));
-    const mk = (n, side, lost, tot, lot) => { const dots = []; for (let i=0;i<n;i++) dots.push({side, off:(Math.random()-.5)*2, gap:.03 + (i/n)*.2 + Math.random()*.03, die:Infinity, ph:Math.random()*6});
-      const dead = Math.min(n - (lost < tot ? 1 : 0), lost ? Math.max(1, Math.round(lost/lot)) : 0), idx = dots.map((_,i) => i).sort(() => Math.random()-.5).slice(0, dead);
-      idx.forEach((di,j) => { dots[di].die = .2 + .32*((j+Math.random()*.9)/Math.max(1,dead)); }); return dots; };
-    const dA = mk(nA, 'a', e.a, e.a0, lotA), dD = mk(nD, 'd', e.d, e.d0, lotD);
+    const am = e.am || {[e.at||'inf']:e.a0}, dm = e.dm || {[e.dt||'inf']:e.d0};
+    const sA = buildSide('a', am, e.al), sD = buildSide('d', dm, e.dl);
     const rr = (e.d/Math.max(1,e.d0)) - (e.a/Math.max(1,e.a0)), pf = e.cap ? .98 : .38 + Math.max(-.35, Math.min(.35, rr))*.7;
     const Ao = G.actors[e.ao], Do = G.actors[e.do];
-    SCN.cur = {e, t0:performance.now(), dots:dA.concat(dD), sx0, sy0, ux, uy, L, w:len*.4, ang:Math.atan2(uy,ux), pf, cap:e.cap, rec:e.rec,
-      oldCol: ownerColor(e.do, me0), newCol: ownerColor(e.ao, me0), ca: Ao ? Ao.color : '#ff6b5e', cd: Do ? Do.color : '#6fa8ff', capSet:0};
+    SCN.cur = {e, t0:performance.now(), dots:sA.dots.concat(sD.dots), info:{a:sA.info, d:sD.info}, disp:{a:Object.assign({}, am), d:Object.assign({}, dm)}, sx0, sy0, ux, uy, L, w:len*.4, ang:Math.atan2(uy,ux), pf, cap:e.cap, rec:e.rec,
+      oldCol: ownerColor(e.do, me0), newCol: ownerColor(e.ao, me0), ca: Ao ? Ao.color : '#ff6b5e', cd: Do ? Do.color : '#6fa8ff', capSet:0, hudKey:''};
     $('#cineCap').textContent = `⚔️ ${Ao ? Ao.name : '?'} ataca ${PM[e.loc].n}`;
     const k2 = Math.max(S.k, Math.min(70, S.W*.38/Math.max(len,1))); viewTo(k2, S.W/2 - x1*k2, S.H/2 - y1*k2);
   }
+  /* tropas exibidas no território durante a cena (diminuem junto com os soldadinhos) */
+  function sceneL(sc, f){
+    const g = []; for (const t in sc.disp.d) if (sc.disp.d[t] > 0) g.push({o:sc.e.do, t, n:sc.disp.d[t]});
+    if (sc.cap || f < .8) for (const t in sc.disp.a) if (sc.disp.a[t] > 0) g.push({o:sc.e.ao, t, n:sc.disp.a[t]});
+    return {g};
+  }
+  function updDisp(sc, f){
+    ['a','d'].forEach(sd => { for (const t in sc.info[sd]){ const i = sc.info[sd][t]; const done = sc.dots.filter(dt => dt.side===sd && dt.t===t && f >= dt.die).length;
+      sc.disp[sd][t] = i.dead ? Math.round(i.n0 - i.lost*Math.min(1, done/i.dead)) : i.n0; } });
+    const key = JSON.stringify(sc.disp); if (key === sc.hudKey) return; sc.hudKey = key;
+    const col = (sd) => { const m = sc.disp[sd], A = G.actors[sd === 'a' ? sc.e.ao : sc.e.do], tot = sumM(m);
+      return `<div class="chc" style="border-color:${A ? A.color : '#888'}"><div class="cht"><b>${A ? A.name : '?'}</b> <span class="muted small">${sd === 'a' ? 'atacante' : 'defensor'}</span> <b class="gold">${tot}</b></div>${Object.keys(m).filter(t => sc.info[sd][t]).map(t => `<span class="chu ${m[t] <= 0 ? 'dead' : ''}">${UNITS[t].ico} <b>${Math.max(0, m[t])}</b></span>`).join('')}</div>`; };
+    $('#cineHud').innerHTML = col('a') + col('d');
+  }
   function drawScene(){
     const sc = SCN.cur; if (!sc) return; const t = performance.now() - sc.t0, f = Math.min(1, t/SC_MS), d = S.d, k = S.k, e = sc.e, path = ppaths[e.loc]; if (!path) return;
+    updDisp(sc, f);
     const ez = x => 1 - Math.pow(1 - Math.max(0, Math.min(1, x)), 3);
     let pl; if (f < .17) pl = .05 + .33*ez(f/.17); else if (f < .52) pl = .38 + (sc.pf-.38)*ez((f-.17)/.35); else pl = sc.pf + ((sc.cap ? 1.05 : .25) - sc.pf)*ez((f-.52)/.28);
     pl = .22 + .75*pl;   // mapeia a linha para dentro da província
@@ -146,14 +172,14 @@ const UI = (function(){
     ctx.restore();
     ctx.save(); ctx.setTransform(d*k,0,0,d*k,d*S.tx,d*S.ty); ctx.strokeStyle = '#fff'; ctx.lineWidth = 3/k; ctx.stroke(path); ctx.clip(path); ctx.setTransform(d,0,0,d,0,0);
     const P = p => ({x:(sc.sx0 + sc.ux*sc.L*p)*k + S.tx, y:(sc.sy0 + sc.uy*sc.L*p)*k + S.ty}), vx = -sc.uy, vy = sc.ux;
-    sc.dots.forEach((dt, i) => {
+    sc.dots.forEach(dt => {
       let p = dt.side === 'a' ? pl - dt.gap : pl + dt.gap; if (!sc.cap && f > .52 && dt.side === 'a') p -= .3*ez((f-.52)/.28);
-      p = Math.max(-.2, Math.min(1.05, p)); const c = P(p), wob = Math.sin(t/160 + dt.ph)*.05, o = (dt.off + wob)*sc.w*k;
+      p = Math.max(-.2, Math.min(1.05, p)); const c = P(p), wob = Math.sin(t/260 + dt.ph)*.05, o = (dt.off + wob)*sc.w*k;
       let al = 1; if (dt.side === 'd' && sc.cap && f > .52) al = 1 - ez((f-.52)/.2);
-      if (f >= dt.die){ if (!dt.dead){ dt.dead = true; dt.dieAt = t; } const q = (t-dt.dieAt)/260; if (q >= 1) return; al *= 1 - q; ctx.globalAlpha = al; ctx.strokeStyle = '#ff5a4a'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(c.x + vx*o, c.y + vy*o, 6 + 12*q, 0, 6.283); ctx.stroke(); }
-      if (al <= .02) return; const x = c.x + vx*o, y = c.y + vy*o; ctx.globalAlpha = al; ctx.fillStyle = dt.side === 'a' ? sc.ca : sc.cd; ctx.strokeStyle = '#000'; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.arc(x, y, 6.5, 0, 6.283); ctx.fill(); ctx.stroke();
-      drawGI(x, y, 9, 'u', dt.side === 'a' ? e.at : e.dt, '#ffffff'); });
-    ctx.globalAlpha = 1; const c0 = P(pl); ctx.strokeStyle = sc.rec ? '#ffd400' : '#ff6b5e'; ctx.lineWidth = 2.4; ctx.setLineDash([6,4]); ctx.lineDashOffset = -(t/40)%10;
+      if (f >= dt.die){ if (!dt.dead){ dt.dead = true; dt.dieAt = t; } const q = (t-dt.dieAt)/380; if (q >= 1) return; al *= 1 - q; ctx.globalAlpha = al; ctx.strokeStyle = '#ff5a4a'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(c.x + vx*o, c.y + vy*o, 7 + 14*q, 0, 6.283); ctx.stroke(); }
+      if (al <= .02) return; const x = c.x + vx*o, y = c.y + vy*o; ctx.globalAlpha = al; ctx.fillStyle = dt.side === 'a' ? sc.ca : sc.cd; ctx.strokeStyle = '#000'; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.arc(x, y, 7.5, 0, 6.283); ctx.fill(); ctx.stroke();
+      drawGI(x, y, 11, 'u', dt.t, '#ffffff'); });
+    ctx.globalAlpha = 1; const c0 = P(pl); ctx.strokeStyle = sc.rec ? '#ffd400' : '#ff6b5e'; ctx.lineWidth = 2.4; ctx.setLineDash([6,4]); ctx.lineDashOffset = -(t/60)%10;
     ctx.beginPath(); ctx.moveTo(c0.x + vx*sc.w*k*1.4, c0.y + vy*sc.w*k*1.4); ctx.lineTo(c0.x - vx*sc.w*k*1.4, c0.y - vy*sc.w*k*1.4); ctx.stroke(); ctx.setLineDash([]); ctx.restore();
     if (f > .55 && !sc.capSet){ sc.capSet = 1; const nm = PM[e.loc].n; $('#cineCap').textContent = sc.cap ? (sc.rec ? `🚩 Reconquista de ${nm}!` : `🚩 ${nm} tomada!`) : (e.d/Math.max(1,e.d0) > e.a/Math.max(1,e.a0) ? '⚔️ Defesa abalada, mas a província resiste' : '🛡️ Ataque repelido'); }
   }
@@ -355,6 +381,7 @@ const UI = (function(){
     const showU = k >= 3.2 || S.mode==='tropas';
     ctx.font = '700 10.5px "Segoe UI"';
     const badge = (id, L, yOff) => {
+      if (SCN.cur && id === SCN.cur.e.loc) L = sceneL(SCN.cur, Math.min(1, (performance.now()-SCN.cur.t0)/SC_MS));
       const x = sx(id), y0 = sy(id) + (yOff||0); if (x<-30||x>S.W+30||y0<-20||y0>S.H+20) return;
       const byO = {}; L.g.forEach(g => { (byO[g.o] = byO[g.o] || {n:0, best:null, bv:0}); const o = byO[g.o]; o.n += g.n; const v = g.n*UNITS[g.t].pts; if (v > o.bv){ o.bv = v; o.best = g.t; } });
       let i = 0;

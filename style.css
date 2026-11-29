@@ -218,3 +218,9 @@ h3{font-size:14px;font-weight:700}
 #cineCap{position:absolute;left:0;right:0;bottom:6px;text-align:center;font-family:'Rajdhani',sans-serif;font-size:19px;color:#ffe9a8;text-shadow:0 2px 6px #000}
 body.cine #tutor{display:none!important}
 body.cine #side,body.cine #top{opacity:.35;pointer-events:none;transition:opacity .2s}
+
+#cineHud{position:absolute;top:40px;left:8px;right:8px;display:flex;justify-content:space-between;gap:8px;pointer-events:none;align-items:flex-start}
+.chc{background:rgba(8,14,22,.88);border:2px solid #888;border-radius:8px;padding:5px 8px;max-width:48%;font-size:12px}
+.chc .cht{margin-bottom:3px}
+.chu{display:inline-flex;align-items:center;gap:3px;background:#12202c;border-radius:5px;padding:1px 5px;margin:1px 2px;transition:opacity .3s}
+.chu.dead{opacity:.35}
