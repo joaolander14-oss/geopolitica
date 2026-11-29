@@ -776,6 +776,15 @@ const UI = (function(){
     return h;
   }
   /* ----- Visão geral estratégica ----- */
+  function qliHtml(a){
+    const q = Game.qualityIndex(a), NM = {seg:['🛡️','Segurança'], sau:['🏥','Saúde'], edu:['🎓','Educação'], eco:['💰','Economia'], lib:['🕊️','Liberdade'], amb:['🌳','Meio ambiente']};
+    const all = Game.liveActors().map(x => ({id:x.id, t:Game.qualityIndex(x).total})).sort((p,r) => r.t-p.t), rank = all.findIndex(x => x.id===a.id)+1;
+    const col = v => v>=65 ? 'var(--ok)' : v>=40 ? 'var(--ac)' : 'var(--bad)';
+    return `<h3>🌐 Índice de qualidade do país</h3><div class="card"><div class="row"><div class="grow"><div class="l">Nota geral</div><div class="v" style="color:${col(q.total)}">${q.total.toFixed(0)} <small>/ 100</small></div></div><div class="small muted">#${rank} de ${all.length} no mundo</div></div>
+      ${Object.keys(NM).map(k => `<div class="small">${NM[k][0]} ${NM[k][1]} <b style="color:${col(q.sub[k])}">${q.sub[k].toFixed(0)}</b></div>${bar(q.sub[k],100,col(q.sub[k]))}`).join('')}
+      <div class="small muted">Junta segurança (estabilidade, guerras, polícia), saúde, educação (tecnologia e gastos), economia (renda por pessoa, crescimento, inflação), liberdade (regime e leis) e meio ambiente. Os gastos públicos mudam as notas.</div></div>
+    <div class="small">🏛️ Consolidação do regime: <b>${Math.round(a.cons===undefined?40:a.cons)}/100</b> ${bar(a.cons===undefined?40:a.cons,100,'#8e7cc3')}<span class="small muted">Sobe com anos de estabilidade e aprovação; cai em guerras e ao trocar de regime. Regimes consolidados sofrem menos golpes.</span></div>`;
+  }
   function tabVisao(a){
     Game.recalc(a); const c = a.c, inc = Math.max(.01, c.inc), alerts = [];
     if (a.treasury < 0) alerts.push(['bad', `💸 Tesouro negativo (${fmt(a.treasury)}). Corte gastos ou peça empréstimo.`]);
@@ -797,6 +806,7 @@ const UI = (function(){
       <div class="card"><div class="l">Crescimento / inflação</div><div class="v">${pc(c.growth)} <small>· ${(a.infl*100).toFixed(1)}%</small></div><div class="small muted">juros ${tenths(a.cb.rate)}</div></div>
       <div class="card"><div class="l">Poder militar</div><div class="v">${Math.round(pw).toLocaleString('pt-BR')}</div><div class="small muted">${Math.round(c.pts)} pts · sustentável ${c.upkeep<=inc*.3?'sim':'<span class="bad">não</span>'}</div></div>
       <div class="card"><div class="l">Estabilidade / aprovação</div><div class="v">${Math.round(a.stab)} <small>· ${Math.round(a.appr)}%</small></div></div></div>
+    ${qliHtml(a)}
     <h3>⚠️ Alertas</h3>${alerts.length ? alerts.map(x => `<div class="small ${x[0]}">${x[1]}</div>`).join('') : '<div class="small ok">Tudo sob controle.</div>'}
     <h3>🔬 Pesquisa e projeto</h3>
     <div class="card"><div class="small">${T ? `Pesquisando <b>${T.ico} ${T.n}</b>: ${Math.round(a.rp||0)}/${techCost(T)}` : '<span class="gold">Sem pesquisa em andamento.</span>'} <a href="#" data-a="tab" data-t="pesquisa">abrir árvore</a></div>
@@ -1144,12 +1154,12 @@ const UI = (function(){
     const pool = Game.ensurePool(a), lib = GOVS[a.gov].lib, sel = S.pick;
     const slot = r => { const l = a.leaders[r], f = Game.fitScore(l.traits, r), isEx = r==='exec';
       return `<div class="slot" data-slot="${r}"><div class="small muted">${ROLE_N[r]} — ${Game.titleOf(a,r)}</div>
-        <div class="lead" draggable="${!isEx}" data-drag="slot:${r}"><b>${l.name}</b> <span class="small muted">${Math.round(l.age)} anos</span><div class="chips">${traitChips(l)}</div>
+        <div class="lead" draggable="${!isEx}" data-drag="slot:${r}"><b>${l.name}</b> <span class="small muted">${Math.round(l.age)} anos</span><div class="gold small">${archetypeOf(l.traits)}</div><div class="chips">${traitChips(l)}</div>
         <div class="small"><span class="gold" title="Adequação ao cargo">${stars(f)}</span> · lealdade ${l.loyal} · popularidade ${l.pop}</div>${bar(l.loyal,100)}</div>
         <div class="pv small muted">${isEx ? (lib>=.6 ? 'Solte um candidato aqui para <b>apoiá-lo</b> nas próximas eleições.' : 'Solte um candidato aqui para escolher o <b>sucessor</b> (custa 3 meses de receita).') : 'Solte um candidato aqui para nomeá-lo; solte outro cargo para trocar.'}${isEx && a.endorse ? '<div class="gold">Apoio: '+a.endorse.name+'</div>' : ''}</div>
         ${sel ? `<button class="small good" data-a="nom" data-r="${r}">Nomear selecionado aqui</button>` : ''}</div>`; };
     const cand = c => { const [br, bs] = bestRole(c);
-      return `<div class="cand ${sel===c.id?'sel':''}" draggable="true" data-drag="cand:${c.id}" data-a="pick" data-id="${c.id}"><div><b>${c.name}</b> <span class="small muted">${Math.round(c.age)} anos</span></div><div class="chips">${traitChips(c)}</div>
+      return `<div class="cand ${sel===c.id?'sel':''}" draggable="true" data-drag="cand:${c.id}" data-a="pick" data-id="${c.id}"><div><b>${c.name}</b> <span class="small muted">${Math.round(c.age)} anos</span></div><div class="gold small">${archetypeOf(c.traits)}</div><div class="chips">${traitChips(c)}</div>
         <div class="small muted">Melhor em: <b>${ROLE_N[br]}</b> <span class="gold">${stars(bs)}</span> · lealdade ${c.loyal}</div></div>`; };
     return `<h3>Os Três Poderes e o Gabinete</h3>
     <div class="small muted">🖱️ <b>Arraste</b> um candidato do banco para um cargo (ou clique no candidato e depois em “Nomear”). Arraste um cargo sobre outro para trocá-los; arraste um titular para o banco para demiti-lo. Ao passar sobre um cargo você vê o efeito da troca.</div>

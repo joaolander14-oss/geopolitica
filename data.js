@@ -59,8 +59,14 @@ const TRAITS = {
   populista:  {nome:'Populista', fx:{est:3, eco:-.004}},
   paranoico:  {nome:'Paranoico', fx:{dip:-.2, est:1}},
   tecnico:    {nome:'Tecnocrata', fx:{tech:.25, eco:.003}},
-  integro:    {nome:'Íntegro', fx:{corr:-.15, est:1}}
+  integro:    {nome:'Íntegro', fx:{corr:-.15, est:1}},
+  nacionalista:{nome:'Nacionalista', fx:{est:2, mil:.08, dip:-.08, eco:-.001}},
+  isolacionista:{nome:'Isolacionista', fx:{trade:-.15, dip:-.12, est:1, spydef:.1}},
+  visionario: {nome:'Visionário', fx:{tech:.15, eco:.003, est:-1}}
 };
+const ARCH = {militarista:'O Marechal', belicista:'O Falcão', pacifista:'O Pacificador', economista:'O Economista', tecnico:'O Tecnocrata', reformista:'O Modernizador', carismatico:'O Carismático', populista:'O Tribuno', autoritario:'O Linha-dura', diplomata:'O Diplomata', corrupto:'O Oportunista', integro:'O Íntegro', paranoico:'O Paranoico', incompetente:'O Amador', nacionalista:'O Patriota', isolacionista:'O Isolacionista', visionario:'O Visionário'};
+const ARCH2 = {'reformista+tecnico':'O Modernizador', 'militarista+autoritario':'O Marechal de Ferro', 'carismatico+populista':'O Líder das Massas', 'economista+tecnico':'O Arquiteto Econômico', 'belicista+nacionalista':'O Conquistador', 'diplomata+pacifista':'O Estadista', 'corrupto+incompetente':'O Pior Cenário', 'autoritario+paranoico':'O Tirano', 'reformista+visionario':'O Reformador Visionário', 'isolacionista+nacionalista':'O Guardião da Pátria', 'carismatico+diplomata':'O Embaixador Nato', 'integro+tecnico':'O Servidor Público', 'militarista+nacionalista':'O General Patriota', 'populista+nacionalista':'O Demagogo', 'economista+visionario':'O Estrategista'};
+const archetypeOf = tr => ARCH2[tr.join('+')] || ARCH2[tr.slice().reverse().join('+')] || ARCH[tr[0]] || 'O Líder';
 const ROLES = {
   exec:   {nome:'Poder Executivo'},
   leg:    {nome:'Poder Legislativo'},

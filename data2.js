@@ -42,7 +42,7 @@ const UNITS = {
   /* ---- aéreas ---- */
   drn: {n:'Drone de reconhecimento', ico:'🔭', dom:'A', a:[0,0,0], d:[1,1,0], hp:3, crit:0, mv:30, pts:1.2, b:'basearea', tech:5, recon:1, stealth:1, mat:{eletronicos:1,aluminio:1}, fuel:.01, d_:'Revela unidades furtivas e dá +10% de eficácia às batalhas. Barato.'},
   kam: {n:'Drone kamikaze',      ico:'💣', dom:'A', a:[8,3,7], d:[0,0,0], hp:1, crit:.05, mv:18, pts:.9, b:'basearea', tech:6, oneshot:1, mat:{eletronicos:1,aluminio:1}, d_:'Descartável: ataca com força e é consumido na batalha.'},
-  amc: {n:'Drone de ataque',     ico:'🛸', dom:'A', a:[5,2,0], d:[7,2,0], hp:7,  crit:.05, mv:10, pts:.7, b:'basearea', tech:3, mat:{aluminio:1}, fuel:.03, d_:'Drone armado barato: bom contra tropas, vulnerável a caças.'},
+  amc: {n:'Drone de ataque',     ico:'🛸', dom:'A', a:[5,2,0], d:[7,2,0], hp:7,  crit:.05, mv:10, pts:.7, b:'basearea', tech:2, mat:{aluminio:1}, fuel:.03, d_:'Drone armado barato: bom contra tropas, vulnerável a caças.'},
   heli:{n:'Helicóptero',         ico:'🚁', dom:'A', a:[6,1,0], d:[4,1,0], hp:7,  crit:.05, mv:10, pts:2.4, b:'basearea', tech:4, vs:{inf:3,mil:3,kos:3}, mat:{aluminio:1,pecas:1}, fuel:.05, d_:'Devastador contra infantaria e milícia.'},
   ftr: {n:'Caça',                ico:'✈️', dom:'A', a:[3,8,3], d:[2,9,2], hp:7,  crit:.05, mv:22, pts:3,  b:'basearea', tech:4, mat:{aluminio:2,eletronicos:1,titanio:1}, fuel:.06, d_:'Domina os céus e escolta bombardeiros.'},
   bmb: {n:'Bombardeiro',         ico:'🛩️', dom:'A', a:[9,0,6], d:[6,4,0], hp:7,  crit:.05, mv:32, pts:2.3, b:'basearea', tech:5, coll:4, mat:{aluminio:3,eletronicos:1}, fuel:.08, d_:'Destrói tropas, navios e prédios; lança mísseis de cruzeiro.', launcher:1},
@@ -55,7 +55,7 @@ const UNITS = {
   mal: {n:'Drone MALE',           ico:'🛩️', dom:'A', a:[3,0,2], d:[3,1,0], hp:5, crit:.05, mv:34, pts:1.8, b:'basearea', tech:5, recon:1, mat:{eletronicos:2,aluminio:1}, fuel:.03, d_:'Drone de longa permanência: reconhece e ataca.'},
   atk: {n:'Avião-tanque',        ico:'🛢️', dom:'A', a:[0,0,0], d:[2,2,0], hp:6, crit:0, mv:26, pts:4, b:'basearea', tech:5, tank:1, mat:{aluminio:2,pecas:1}, fuel:.06, d_:'Reabastece em voo: +35% de alcance para os aviões que o acompanham.'},
   /* ---- navais ---- */
-  cor: {n:'Corveta',             ico:'🚣', dom:'S', a:[2,3,6], d:[1,3,5], hp:5, crit:.05, mv:5, pts:2, b:'baseNaval', tech:3, launcher:1, mat:{aco:2}, fuel:.03, d_:'Barata e rápida; lança mísseis antinavio.'},
+  cor: {n:'Corveta',             ico:'🚣', dom:'S', a:[2,3,6], d:[1,3,5], hp:5, crit:.05, mv:5, pts:2, b:'baseNaval', tech:2, launcher:1, mat:{aco:2}, fuel:.03, d_:'Barata e rápida; lança mísseis antinavio.'},
   min: {n:'Minas navais',        ico:'🧲', dom:'S', a:[0,0,0], d:[0,0,1], hp:3, crit:0, mv:3, pts:1.2, b:'baseNaval', tech:3, stealth:1, mine:1, mat:{aco:1}, d_:'Minere uma zona: navios inimigos que entrarem perdem parte da frota.'},
   sub: {n:'Submarino',           ico:'🐋', dom:'S', a:[0,0,8], d:[0,0,5], hp:7,  crit:.10, mv:4, pts:2.9, b:'baseNaval', tech:4, stealth:1, mat:{aco:2}, fuel:.04, launcher:1, d_:'Furtivo: +40% de dano contra navios.'},
   trn: {n:'Transporte',          ico:'⛴️', dom:'S', a:[0,0,1], d:[0,0,2], hp:7,  crit:0,   mv:3, pts:3.6, b:'baseNaval', tech:1, cap:{L:10}, mat:{aco:2}, fuel:.04, d_:'Leva 10 unidades terrestres pelo mar.'},
