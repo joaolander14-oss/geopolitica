@@ -451,6 +451,79 @@ const Game = (function(){
       else if (a.rp >= techCostFor(a,T)){ a.rp -= techCostFor(a,T); a.techs[T.id] = 1; a.rtarget = null;
         log(`🔬 ${a.name} concluiu a pesquisa: ${T.ico} ${T.n}.`, 'build', [a.id], a.human<0); } }
   }
+
+  /* ---------- grandes programas nacionais (como o nuclear: infraestrutura, custo, risco diplomático e um poder único) ---------- */
+  const PROGRAMS = {
+    space:  {n:'Programa espacial',          ico:'🛰️', time:30, cost:10, trk:'sci', tier:6, bld:'silo',         bn:'Silo de mísseis (base de lançamento)', inf:0,  d:'Satélites de reconhecimento: informação exata sobre todas as nações (névoa de guerra), +5 de aprovação, prestígio (+4 de opinião mundial).'},
+    cyber:  {n:'Guerra cibernética',         ico:'💻', time:18, cost:6,  trk:'sci', tier:5, bld:'semicond',     bn:'Fábrica de semicondutores',            inf:3,  d:'Permite ataques cibernéticos silenciosos (sem declarar guerra) que derrubam a economia do alvo — com risco de ser descoberto.'},
+    bio:    {n:'Armas biológicas',           ico:'☣️', time:30, cost:8,  trk:'mil', tier:5, bld:'fertilizantes', bn:'Fábrica de fertilizantes (química)',   inf:14, d:'Arma de último recurso: não destrói província, mas enfraquece população e produção do alvo por 1 ano — e pode contaminar você se ele for vizinho.'},
+    surv:   {n:'Vigilância em massa',        ico:'👁️', time:12, cost:5,  trk:'sci', tier:4, bld:'radar',        bn:'Rede de radares',                      inf:0,  d:'+estabilidade constante e muito mais captura de espiões inimigos, mas a aprovação cai todo mês (liberdade).'},
+    civnuke:{n:'Energia nuclear civil',      ico:'⚛️', time:24, cost:9,  trk:'sci', tier:4, bld:'usinanuclear', bn:'Usina nuclear',                        inf:0,  d:'Crescimento e produção industrial maiores. Excludente com o programa de armas nucleares.'}
+  };
+  const progErr = (a, id) => {
+    const P = PROGRAMS[id]; if (!P) return 'Programa inválido.';
+    if (a.prgDone && a.prgDone[id]) return 'Já concluído.'; if (a.prg && a.prg[id]) return 'Já em andamento.';
+    if (!techOK(a, P.tier, P.trk)) return techMsg(P.tier, P.trk);
+    if (!a.prov.some(p => G.prov[p].b.includes(P.bld))) return `Exige o prédio: ${P.bn}.`;
+    if (id==='civnuke' && (a.nprog>0 || (a.mis.nuclear||0)>0)) return 'Incompatível com o programa de armas nucleares.';
+    return '';
+  };
+  function startProgram(aid, id){
+    const a = G.actors[aid], P = PROGRAMS[id]; if (!a || !P) return {ok:false, msg:'Inválido.'};
+    const e = progErr(a, id); if (e) return {ok:false, msg:e};
+    const cost = a.inc*P.cost; if (a.treasury < cost) return {ok:false, msg:`Custa ${fmt(cost)}.`};
+    a.treasury -= cost; a.prg = a.prg || {}; a.prg[id] = P.time; a.infamy += P.inf;
+    if (P.inf >= 10) for (const x in G.actors) if (x!==aid) addOp(x, aid, -4);
+    log(`${P.ico} ${a.name} iniciou o ${P.n.toLowerCase()}.`, id==='bio' ? 'war' : 'build', [aid], a.human<0 && id!=='cyber');
+    return {ok:true, msg:`${P.n} iniciado: ${P.time} meses.`};
+  }
+  function programStep(a){
+    if (a.prg){ for (const id in a.prg){ if (--a.prg[id] > 0) continue; delete a.prg[id]; const P = PROGRAMS[id]; a.prgDone = a.prgDone || {}; a.prgDone[id] = 1;
+      if (id==='space'){ a.appr += 5; a.tech += .15; for (const x in G.actors) if (x!==a.id) addOp(x, a.id, 4); }
+      if (id==='civnuke'){ a.tm.push({k:'eco', v:.006, left:9999, why:'Energia nuclear civil'}); a.appr += 2; }
+      log(`${P.ico} ${a.name} concluiu o ${P.n.toLowerCase()}!`, id==='bio' ? 'war' : 'build', [a.id], id==='bio' || id==='space'); } }
+    if (a.prgDone && a.prgDone.surv){ a.stab = Math.min(100, a.stab + .25); a.appr = Math.max(0, a.appr - .18); }
+  }
+  function cyberAttack(aid, tid){
+    const a = G.actors[aid], t = G.actors[tid]; if (!a || !t || a===t) return {ok:false, msg:'Alvo inválido.'};
+    if (!(a.prgDone && a.prgDone.cyber)) return {ok:false, msg:'Exige o programa de guerra cibernética.'};
+    if ((a.cd.cyb||0) > 0) return {ok:false, msg:`Equipe em recesso (${a.cd.cyb} meses).`};
+    if (hasTr('alliance', aid, tid)) return {ok:false, msg:'Não ataque aliados.'};
+    const cost = a.inc*1.5; if (a.treasury < cost) return {ok:false, msg:`Custa ${fmt(cost)}.`};
+    a.treasury -= cost; a.cd.cyb = 6;
+    const ok = rnd() < clamp(.7 + (a.tech - t.tech)*.05 - (t.prgDone && t.prgDone.surv ? .1 : 0), .25, .92);
+    let msg = '';
+    if (ok){ t.tm.push({k:'eco', v:-.02, left:8, why:'Ciberataque'}); t.treasury -= t.inc*1; t.stab -= 1.5; msg = `Ciberataque bem-sucedido: a economia de ${t.name} foi sabotada por 8 meses.`; }
+    else msg = 'O ataque foi repelido pelas defesas do alvo.';
+    if (rnd() < clamp(.3 + (ok ? 0 : .25) - (a.prgDone && a.prgDone.surv ? .05 : 0), .1, .7)){ a.infamy += 4; addOp(tid, aid, -30); for (const x in G.actors) if (x!==aid && x!==tid) addOp(x, aid, -2);
+      log(`💻 ${t.name} atribuiu um ciberataque a ${a.name}!`, 'spy', [aid, tid]); msg += ' ⚠️ Descobertos: escândalo diplomático!'; }
+    return {ok:true, msg};
+  }
+  function bioStrike(aid, tid){
+    const a = G.actors[aid], t = G.actors[tid]; if (!a || !t || a===t) return {ok:false, msg:'Alvo inválido.'};
+    if (!(a.prgDone && a.prgDone.bio)) return {ok:false, msg:'Exige o programa de armas biológicas.'};
+    if ((a.cd.bio||0) > 0) return {ok:false, msg:`Estoque em reposição (${a.cd.bio} meses).`};
+    if (!atWar(aid, tid)) return {ok:false, msg:'Só pode ser usada contra uma nação em guerra com você.'};
+    const cost = a.inc*2; if (a.treasury < cost) return {ok:false, msg:`Custa ${fmt(cost)}.`};
+    a.treasury -= cost; a.cd.bio = 12;
+    t.tm.push({k:'eco', v:-.05, left:12, why:'Surto biológico'}); t.stab -= 5; t.appr -= 6;
+    let msg = `Agente liberado em ${t.name}: produção e população afetadas por 12 meses.`;
+    const near = a.prov.some(p => t.prov.some(q => pdist(p, q) < 10));
+    if (near && rnd() < .45){ a.tm.push({k:'eco', v:-.03, left:10, why:'Contaminação'}); a.stab -= 3; msg += ' ☣️ O agente cruzou a fronteira e contaminou o seu próprio território!'; }
+    a.infamy += 25; for (const x in G.actors) if (x!==aid && x!==tid) addOp(x, aid, -15); addOp(tid, aid, -40);
+    log(`☣️ ${a.name} liberou um agente biológico em ${t.name}!`, 'war', [aid, tid]);
+    return {ok:true, msg};
+  }
+  /* pedido de tecnologia: o aliado mais avançado decide */
+  function askTech(aid, to, techId){
+    const a = G.actors[aid], b = G.actors[to], T = TECHBY[techId]; if (!a || !b || !T) return {ok:false, msg:'Inválido.'};
+    if (!(b.techs && b.techs[techId])) return {ok:false, msg:`${b.name} não domina isso.`};
+    const e = techErr(a, T); if (e) return {ok:false, msg:`Você não pode receber: ${e}`};
+    if (b.human >= 0) return {ok:false, msg:'Jogadores decidem por conta própria: use o chat.'};
+    if (!hasTr('alliance', aid, to) && !hasTr('intel', aid, to) && !(b.rpact||[]).includes(aid)) return {ok:false, msg:'Só aliados ou parceiros de pesquisa/inteligência atendem.'};
+    if (opinion(to, aid) < 45 || (b.cd.share||0) > 0){ addOp(to, aid, -1); return {ok:false, msg:`${b.name} recusou o pedido.`}; }
+    const r = shareTech(to, aid, techId); if (r.ok) addOp(to, aid, -5); return r.ok ? {ok:true, msg:`${b.name} aceitou e doou ${T.n}.`} : r;
+  }
   /* compartilhamento de pesquisa */
   function researchPact(aid, to, on){
     const a = G.actors[aid], b = G.actors[to]; if (!a || !b || a === b) return {ok:false, msg:'Parceiro inválido.'};
@@ -486,7 +559,7 @@ const Game = (function(){
     const key = vid+'|'+tid; if (key in _ic) return _ic[key];
     const V = G.actors[vid], T = G.actors[tid]; let lv = 0;
     if (!V || !T) lv = 0;
-    else if (vid===tid || V.vassalOf===tid || T.vassalOf===vid || hasTr('alliance',vid,tid) || atWar(vid,tid) || (V.intelUntil && V.intelUntil[tid] > G.turn)) lv = 2;
+    else if (vid===tid || V.vassalOf===tid || T.vassalOf===vid || hasTr('alliance',vid,tid) || hasTr('intel',vid,tid) || (V.prgDone && V.prgDone.space) || atWar(vid,tid) || (V.intelUntil && V.intelUntil[tid] > G.turn)) lv = 2;
     else if (V.prov.some(p => PM[p].a.some(n => G.prov[n] && G.prov[n].o===tid))) lv = 2;
     else if (reconLocs(vid).some(l => pdist(l, T.capP) <= 35)) lv = 2;
     else if (hasTr('nap',vid,tid) || hasTr('trade',vid,tid) || (V.bs && V.bs.spy >= 1) || CM[V.cap].cont===CM[T.cap].cont || majors().includes(tid)) lv = 1;
@@ -541,7 +614,7 @@ const Game = (function(){
   }
   function addTreaty(t,a,b,silent){
     G.tr.push({t, a, b, turn:G.turn, exp: t==='nap' ? G.turn+120 : null});
-    if (!silent) log(`${nm(a)} e ${nm(b)} assinaram ${t==='alliance'?'uma aliança militar':t==='nap'?'um pacto de não-agressão':t==='trade'?'um acordo comercial':'sanções'}.`, 'diplo', [a,b], !(G.actors[a].human>=0||G.actors[b].human>=0||t==='alliance'));
+    if (!silent) log(`${nm(a)} e ${nm(b)} assinaram ${t==='alliance'?'uma aliança militar':t==='nap'?'um pacto de não-agressão':t==='trade'?'um acordo comercial':t==='intel'?'um pacto de compartilhamento de inteligência':'sanções'}.`, 'diplo', [a,b], !(G.actors[a].human>=0||G.actors[b].human>=0||t==='alliance'));
   }
   const hasTr = (t,a,b) => G.tr.some(x => x.t===t && ((x.a===a&&x.b===b)||(x.a===b&&x.b===a)));
   function alliesOf(a){ const r=[]; G.tr.forEach(x => { if (x.t==='alliance'){ if (x.a===a) r.push(x.b); else if (x.b===a) r.push(x.a); } }); return r; }
@@ -771,6 +844,9 @@ const Game = (function(){
       if (hasTr('trade',from,to)){ r.why.push('Já existe acordo.'); return r; }
       need = 5; if (G.tr.some(x=>x.t==='sanction'&&(x.a===to&&x.b===from))) s -= 30;
       if (G.tr.some(x=>x.t==='sanction'&&(x.a===from&&x.b===to))){ r.why.push('Você impôs sanções a eles.'); return r; }
+    } else if (type==='intel'){
+      if (hasTr('intel',from,to) || hasTr('alliance',from,to)){ r.why.push('Já compartilham inteligência.'); return r; }
+      need = 22 + B.traitor*3; if (B.ambition>.8) need += 6;
     } else if (type==='vassal'){
       need = 55; s -= (power(A)>power(B)*2.5 ? -15 : 30);
       if (B.vassalOf){ r.why.push('Já é vassalo.'); return r; }
@@ -800,7 +876,8 @@ const Game = (function(){
     if (type==='alliance'){ A.infamy += 8; A.traitor += .5; addOp(to,from,-45); for (const id in G.actors) if (id!==from&&id!==to) addOp(id,from,-5); }
     else if (type==='nap'){ A.infamy += 5; A.traitor += .3; addOp(to,from,-30); for (const id in G.actors) if (id!==from&&id!==to) addOp(id,from,-3); }
     else if (type==='trade'){ A.infamy += 1; addOp(to,from,-15); }
-    if (!silent) log(`💔 ${A.name} rompeu ${type==='alliance'?'a aliança':type==='nap'?'o pacto de não-agressão':'o acordo comercial'} com ${nm(to)}.`, 'betray', [from,to]);
+    else if (type==='intel'){ addOp(to,from,-12); }
+    if (!silent) log(`💔 ${A.name} rompeu ${type==='alliance'?'a aliança':type==='nap'?'o pacto de não-agressão':type==='intel'?'o pacto de inteligência':'o acordo comercial'} com ${nm(to)}.`, 'betray', [from,to]);
     return true;
   }
   function sanction(from, to){
@@ -1085,9 +1162,9 @@ const Game = (function(){
     const cost = Math.max(.08, A.inc*S.cost*.35);
     if (A.treasury < cost) return {ok:false,msg:`Custa ${fmt(cost)}; tesouro insuficiente.`};
     A.treasury -= cost; A.cd.spy = Math.max(1, 3 - Math.floor(A.bs?A.bs.spy:0));
-    const skill = .55 + (A.bs?A.bs.spy*.04:0) + (A.leaders.exterior.traits.includes('diplomata')?.05:0) + (A.tech-T.tech)*.03 + (T.leaders.defesa.traits.includes('paranoico')?-.07:0) + (GOVS[T.gov].lib<.3?-.06:.04) - (T.bs?T.bs.spy*.04:0) - (T.c&&T.c.m?T.c.m.spydef:0) + (DOCTRINES[A.doc].spy?.05:0);
+    const skill = .55 + (A.bs?A.bs.spy*.04:0) + (A.leaders.exterior.traits.includes('diplomata')?.05:0) + (A.tech-T.tech)*.03 + (T.leaders.defesa.traits.includes('paranoico')?-.07:0) - (T.prgDone && T.prgDone.surv ? .1 : 0) + (GOVS[T.gov].lib<.3?-.06:.04) - (T.bs?T.bs.spy*.04:0) - (T.c&&T.c.m?T.c.m.spydef:0) + (DOCTRINES[A.doc].spy?.05:0);
     const ok = rnd() < clamp(skill, .15, .9);
-    const caught = rnd() < clamp(S.risk + (ok?0:.35) + (GOVS[T.gov].lib<.3?.1:0) - (A.bs?A.bs.spy*.03:0), .02, .9);
+    const caught = rnd() < clamp(S.risk + (T.prgDone && T.prgDone.surv ? .15 : 0) + (ok?0:.35) + (GOVS[T.gov].lib<.3?.1:0) - (A.bs?A.bs.spy*.03:0), .02, .9);
     let msg = '';
     if (ok){
       switch(op){
@@ -1373,6 +1450,7 @@ const Game = (function(){
     a.stab += (clamp(target,0,100)-a.stab)*.12;
     a.appr += ((a.stab + (c.m.appr||0) + (c.growth>0.02?6:c.growth<0?-8:0) + (a.leaders.exec.traits.includes('carismatico')?4:0) + (a.bs?a.bs.appr:0)) - a.appr)*.1;
     a.stab = clamp(a.stab,0,100); a.appr = clamp(a.appr,0,100);
+    programStep(a);
     if (a.nprog>0){ a.nprog--; if (a.nprog===0){ a.mis.nuclear = (a.mis.nuclear||0) + 2; log(`☢️ ${a.name} testou sua primeira arma nuclear!`, 'war', [a.id]); a.infamy += 12; for (const id in G.actors) if (id!==a.id) addOp(id,a.id,-8);
       const cp = G.prov[a.capP]; if (!cp.b.includes('silo')){ if (cp.b.length >= slotsOf(a.capP)) cp.b.pop(); cp.b.push('silo'); } } }
     for (const r in a.leaders) a.leaders[r].age += 1/12;
@@ -1534,6 +1612,8 @@ const Game = (function(){
     FISC.ai(a, atW);
     if (rnd() < .02){ const al = alliesOf(a.id).map(id => G.actors[id]).filter(x => x && !x.out && !(a.rpact||[]).includes(x.id)); if (al.length) researchPact(a.id, pick(al).id, true); }
     if (rnd() < .03 && !(a.cd.share > 0)){ const al = alliesOf(a.id).map(id => G.actors[id]).filter(x => x && !x.out); if (al.length){ const x = pick(al), c = TECHS.filter(T => a.techs && a.techs[T.id] && !techErr(x, T)); if (c.length) shareTech(a.id, x.id, pick(c).id); } }
+    if (rnd() < .012 && a.treasury > a.inc*14){ const ids = Object.keys(PROGRAMS).filter(k => k!=='bio' && !progErr(a, k)); if (ids.length) startProgram(a.id, pick(ids)); }
+    if (a.prgDone && a.prgDone.cyber && rnd() < .03){ const f = warsOf(a.id).length ? Object.values(G.actors).filter(x => !x.out && atWar(a.id, x.id)) : []; if (f.length) cyberAttack(a.id, pick(f).id); }
     if (!a.rtarget && rnd() < .15){ const ok = TECHS.filter(T => techErr(a,T) === ''); if (ok.length) a.rtarget = pick(ok).id; }
     if (!a.projq && a.treasury > c.inc*30 && rnd() < .02){ const ok = Object.keys(WONDERS).filter(k => !(a.proj && a.proj[k]) && techOK(a, WONDERS[k].tech, 'sci')); if (ok.length) startProject(a.id, pick(ok)); }
     if (a.treasury < -c.inc*3 && !(a.cd.loan>0)) takeLoan(a.id, 'fmi');
@@ -1693,6 +1773,7 @@ const Game = (function(){
     infra(a){ const cost=a.inc*3; if (a.treasury<cost) return `Custa ${fmt(cost)}.`; if (a.tm.some(t=>t.why==='Infraestrutura')) return 'Programa já em andamento.'; a.treasury-=cost; a.tm.push({k:'eco',v:.007,left:24,why:'Infraestrutura'}); return 'Obras: +0,7% crescimento por 2 anos.'; },
     expurgo(a){ if (a.leaders.defesa.loyal>=95) return 'Já são leais.'; const cost=a.inc*1.5; if (a.treasury<cost) return `Custa ${fmt(cost)}.`; a.treasury-=cost; a.leaders.defesa.loyal=Math.min(100,a.leaders.defesa.loyal+20); a.stab-=2; return 'Lealdade militar +20.'; },
     nuclear(a){ if ((a.mis.nuclear||0)>0 || a.unl.nuc) return 'Produza mísseis nucleares numa Fábrica de mísseis (tela de mísseis).';
+      if (a.prgDone && a.prgDone.civnuke) return 'Incompatível com o programa de energia nuclear civil.'; if (a.prg && a.prg.civnuke) return 'Incompatível com o programa civil em andamento.';
       if (a.nprog>0) return `Programa em curso (${a.nprog} meses).`; if (!techOK(a,4,'mil')) return techMsg(4,'mil'); const cost=a.inc*8; if (a.treasury<cost) return `Custa ${fmt(cost)}.`; a.treasury-=cost; a.nprog=24; a.infamy+=6; return 'Programa nuclear iniciado (24 meses). Ao final você recebe 2 mísseis nucleares e um silo.'; },
     eleicao(a){ if (GOVS[a.gov].lib<.6) return 'Seu regime não tem eleições.'; const cost=a.inc*1.5; if (a.treasury<cost) return `Custa ${fmt(cost)}.`; a.treasury-=cost; a.appr+=8; return 'Campanha de popularidade: +8 de aprovação.'; },
     elec_antecip(a){ if (GOVS[a.gov].lib<.6) return 'Seu regime não tem eleições.'; a.nextElec = G.turn; return 'Eleições antecipadas convocadas para o próximo mês.'; },
@@ -1769,7 +1850,7 @@ const Game = (function(){
     fmt, fmtPop, clamp, nm, opinion, baseOp, mods, recalc, recalcAll, power, actorGdp, worldTotals, ctlProvs, ctlCountries, endingProgress, endingsFor, endingDef, checkEndings, randomGoalFor,
     diploEval, proposeTreaty, breakTreaty, sanction, liftSanction, sendAid, makeVassal, hasTr, alliesOf, atWar, warsOf, getAdj, reach,
     casusBelli, canDeclare, declareWar, answerCall, manualPeace, applyTerms, spyOp, SPY, nukeStrike, coupRisk,
-    researchPact, shareTech, rpParts, worldTech, intel, techCostFor, techCount, techOK, qualityIndex, setResearch, rpGain, techErr, takeLoan, upgradeUnits, upgradeUnitCost, mergeStacks, rush, setSpec, setAutoRef, startProject, lawChance, setLaw, changeGov, doAction, setBudget, fiscalPreset, setGoal, setAuto, loadState, applyPatch, ensurePool, appoint, swapRoles, refreshPool, fitScore, roleFx, ROLE_FIT, leaderName, titleOf, genLeader, eventInfo, resolveEvent, resolveTerms, pendingFor, acceptOffer, declineOffer,
+    PROGRAMS, progErr, startProgram, cyberAttack, bioStrike, askTech, researchPact, shareTech, rpParts, worldTech, intel, techCostFor, techCount, techOK, qualityIndex, setResearch, rpGain, techErr, takeLoan, upgradeUnits, upgradeUnitCost, mergeStacks, rush, setSpec, setAutoRef, startProject, lawChance, setLaw, changeGov, doAction, setBudget, fiscalPreset, setGoal, setAuto, loadState, applyPatch, ensurePool, appoint, swapRoles, refreshPool, fitScore, roleFx, ROLE_FIT, leaderName, titleOf, genLeader, eventInfo, resolveEvent, resolveTerms, pendingFor, acceptOffer, declineOffer,
     curActor, findPlayerActor, annex, secede, colorOf, log, tradeN, sanctionedBy, addOp, rnd,
     blv, canUpgrade, upgradeCost, upgradeBuilding, prospect, remFor, slotsOf, pmult, buildCost, canBuild, buildBuilding, demolish, trainCost, canTrain, trainUnit, disband, massBuild, planMove, moveTargets, moveUnits, gCount, isHostile, isFriendly, pdist, scan, transferProv, ppNow,
     unitAvail, unlockUnit, unlockCost, misAvail, misCost, canMakeMissile, makeMissile, unlockMissile, docCost, matFor,

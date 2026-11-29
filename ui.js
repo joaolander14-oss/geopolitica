@@ -1198,6 +1198,12 @@ const UI = (function(){
   }
 
   /* ----- Nação ----- */
+  function programsHtml(a){
+    let h = `<h3>🏛️ Programas nacionais</h3><div class="small muted">Grandes programas, como o nuclear: exigem um prédio próprio e muito dinheiro, e dão um poder que nada mais dá.</div><div class="list">`;
+    for (const id in Game.PROGRAMS){ const P = Game.PROGRAMS[id], done = a.prgDone && a.prgDone[id], run = a.prg && a.prg[id], err = Game.progErr(a, id);
+      h += `<div class="card small"><div class="row"><span class="grow"><b>${P.ico} ${P.n}</b> ${done ? '<span class="ok">✔ concluído</span>' : run ? `<span class="gold">⏳ ${run} meses</span>` : ''}</span>${!done && !run ? `<button class="small" data-a="prog" data-id="${id}" title="${err.replace(/"/g,'')}">Iniciar (${fmt(a.inc*P.cost)}) <span class="${err?'bad':'ok'}">${err?'✘':'✔'}</span></button>` : ''}</div><div class="muted">${P.d}${P.inf ? ` · infâmia +${P.inf}` : ''}</div>${!done && !run && err ? `<div class="bad">${err}</div>` : ''}</div>`; }
+    return h + '</div>';
+  }
   function projHtml(a){
     const q = a.projq;
     return `<h3>🏛️ Projetos nacionais</h3>${q ? `<div class="law on"><div class="n">${WONDERS[q.id].ico} ${WONDERS[q.id].n} — em obras, ${q.left} mês(es)</div></div>` : ''}
@@ -1226,6 +1232,7 @@ const UI = (function(){
     <div class="small muted">Tropas custam ${fmt(c.upkeep)}/mês. O saldo vai ao tesouro, com o qual você <b>constrói</b> e <b>recruta</b>.</div>
     <div class="row" style="flex-wrap:wrap;margin-top:8px"><button class="primary" data-a="scrB">🏗️ Tela de construções</button><button class="primary" data-a="scrT">🪖 Tela de tropas</button></div>
     ${projHtml(a)}
+    ${programsHtml(a)}
     <h3>Ações rápidas</h3>
     <div class="row" style="flex-wrap:wrap">
       <button class="small" data-a="act" data-n="propaganda" title="Custa 1 mês de receita">📢 Propaganda (+5 estab.)</button>
@@ -1317,22 +1324,25 @@ const UI = (function(){
     const e = Game.endingDef(T.goal); if (e) h += `<div class="small" style="margin-top:4px">🏆 Objetivo declarado: <b class="gold">${e.nome}</b></div>`;
     if (!a || mine){ if (mine) h += `<p class="muted">Este é o seu país. Use as abas <b>Nação</b>, <b>Política</b> e <b>Militar</b>.</p>`; return h; }
     const op = Game.opinion(T.id, a.id), op2 = Game.opinion(a.id, T.id), reach = Game.reach(a.id, T.id);
-    const tr = ['alliance','nap','trade'].filter(t => Game.hasTr(t,a.id,T.id));
+    const tr = ['alliance','nap','trade','intel'].filter(t => Game.hasTr(t,a.id,T.id));
     const san1 = G.tr.some(x=>x.t==='sanction'&&x.a===a.id&&x.b===T.id), san2 = G.tr.some(x=>x.t==='sanction'&&x.a===T.id&&x.b===a.id);
     const war = Game.atWar(a.id,T.id);
     h += `<h3>Relação</h3><div class="row"><div class="grow">Opinião deles de você <b style="color:${op>=0?'var(--ok)':'var(--bad)'}">${op}</b></div><div class="grow">Opinião sua <b>${op2}</b></div></div>
-      <div class="chips">${tr.map(t=>`<span>${t==='alliance'?'🤝 Aliança':t==='nap'?'📜 Pacto de não-agressão':'📦 Acordo comercial'}</span>`).join('')}${san1?'<span>🚫 Você os sanciona</span>':''}${san2?'<span>🚫 Eles sancionam você</span>':''}${war?'<span style="background:#6b2a2c">⚔️ EM GUERRA</span>':''}${reach?`<span>Fronteira ${reach==='land'?'terrestre':'marítima'}</span>`:'<span>Sem fronteira</span>'}</div>`;
+      <div class="chips">${tr.map(t=>`<span>${t==='alliance'?'🤝 Aliança':t==='nap'?'📜 Pacto de não-agressão':t==='intel'?'🕵️ Inteligência compartilhada':'📦 Acordo comercial'}</span>`).join('')}${san1?'<span>🚫 Você os sanciona</span>':''}${san2?'<span>🚫 Eles sancionam você</span>':''}${war?'<span style="background:#6b2a2c">⚔️ EM GUERRA</span>':''}${reach?`<span>Fronteira ${reach==='land'?'terrestre':'marítima'}</span>`:'<span>Sem fronteira</span>'}</div>`;
     h += `<h3>Diplomacia</h3><div class="row" style="flex-wrap:wrap">`;
     if (!war){
       const btn = (t,label) => { const ev = Game.diploEval(a.id,T.id,t); return `<button class="small" data-a="treaty" data-t="${t}" title="${ev.why.join(' ').replace(/"/g,'')}">${label} <span class="${ev.ok?'ok':'bad'}">${ev.ok?'✔':'✘'}</span></button>`; };
       if (!tr.includes('alliance')) h += btn('alliance','🤝 Aliança');
       if (!tr.includes('nap') && !tr.includes('alliance')) h += btn('nap','📜 Pacto não-agressão');
       if (!tr.includes('trade')) h += btn('trade','📦 Acordo comercial');
+      if (!tr.includes('intel') && !tr.includes('alliance')) h += btn('intel','🕵️ Compartilhar inteligência');
+      if (a.prgDone && a.prgDone.cyber && !tr.includes('alliance')) h += `<button class="small danger" data-a="cyber" title="Sabota a economia do alvo sem guerra; risco de escândalo">💻 Ciberataque</button>`;
+      { const gv = TECHS.filter(X => T.techs && T.techs[X.id] && !Game.techErr(a, X)); if (gv.length && (tr.includes('alliance') || tr.includes('intel'))) h += `<select id="asktech" class="sm">${gv.map(X => `<option value="${X.id}">${X.n}</option>`).join('')}</select><button class="small" data-a="asktech">🔬 Pedir tecnologia</button>`; }
       h += btn('vassal','👑 Pedir vassalagem');
       h += `<button class="small" data-a="aid" title="Dá 1 mês de receita; +25 de opinião">🎁 Ajuda externa</button>`;
       h += san1 ? `<button class="small" data-a="unsanction">Suspender sanções</button>` : `<button class="small" data-a="sanction">🚫 Sancionar</button>`;
-      tr.forEach(t => h += `<button class="small danger" data-a="breaktr" data-t="${t}">💔 Romper ${t==='alliance'?'aliança':t==='nap'?'pacto':'acordo'}</button>`);
-    } else h += `<span class="muted small">Em guerra: mova tropas até a fronteira, ataque as províncias dele e negocie a paz na aba Militar.</span>`;
+      tr.forEach(t => h += `<button class="small danger" data-a="breaktr" data-t="${t}">💔 Romper ${t==='alliance'?'aliança':t==='nap'?'pacto':t==='intel'?'pacto de inteligência':'acordo'}</button>`);
+    } else { if (a.prgDone && a.prgDone.cyber) h += `<button class="small danger" data-a="cyber">💻 Ciberataque</button>`; if (a.prgDone && a.prgDone.bio) h += `<button class="small danger" data-a="bio">☣️ Ataque biológico</button>`; h += `<span class="muted small">Em guerra: mova tropas até a fronteira, ataque as províncias dele e negocie a paz na aba Militar.</span>`; }
     h += `</div><div class="small muted">Passe o mouse nos botões para ver o motivo da aceitação/recusa.</div><h3>Guerra</h3>`;
     const err = Game.canDeclare(a.id, T.id); const cb = Game.casusBelli(a.id, T.id);
     const betr = Game.hasTr('alliance',a.id,T.id) ? '🗡️ TRAIÇÃO a um aliado! (+infâmia severa)' : Game.hasTr('nap',a.id,T.id) ? '🗡️ Quebra de pacto (+infâmia)' : '';
@@ -1641,6 +1651,10 @@ const UI = (function(){
       case 'tab': S.tab = d.t; renderAll(); return;
       case 'rpact': toast(Game.researchPact(a.id, d.id, d.on==='1').msg, 4500); break;
       case 'rshare': { const sel = document.getElementById('sh_'+d.id); toast(Game.shareTech(a.id, d.id, sel ? sel.value : '').msg, 4500); break; }
+      case 'prog': toast(Game.startProgram(a.id, d.id).msg, 5000); break;
+      case 'cyber': toast(Game.cyberAttack(a.id, T.id).msg, 6000); break;
+      case 'bio': if (confirm('Usar arma biológica contra '+T.name+'? A infâmia mundial subirá muito.')) toast(Game.bioStrike(a.id, T.id).msg, 7000); break;
+      case 'asktech': { const sel = document.getElementById('asktech'); toast(Game.askTech(a.id, T.id, sel ? sel.value : '').msg, 5000); break; }
       case 'rtech': toast(Game.setResearch(a.id, d.id).msg, 4000); break;
       case 'loan': toast(Game.takeLoan(a.id, d.l).msg, 5000); break;
       case 'uunit': { const inp = b.closest('.law').querySelector('[data-mv]'); toast(Game.upgradeUnits(a.id, S.sel, d.t, inp ? +inp.value : 0).msg, 4500); break; }

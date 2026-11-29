@@ -5,7 +5,7 @@ const NET = (() => {
   const SEP = '\u0001';
   const MUT = {
     Game:['appoint','swapRoles','refreshPool','setBudget','fiscalPreset','buildBuilding','massBuild','demolish','upgradeBuilding','trainUnit','disband','unlockUnit','unlockMissile','makeMissile','moveUnits',
-      'declareWar','proposeTreaty','breakTreaty','sanction','liftSanction','sendAid','spyOp','setLaw','changeGov','doAction','resolveEvent','manualPeace','acceptOffer','declineOffer','answerCall','prospect','setGoal','setAuto','takeLoan','upgradeUnits','mergeStacks','rush','setSpec','setAutoRef','startProject','setResearch','researchPact','shareTech'],
+      'declareWar','proposeTreaty','breakTreaty','sanction','liftSanction','sendAid','spyOp','setLaw','changeGov','doAction','resolveEvent','manualPeace','acceptOffer','declineOffer','answerCall','prospect','setGoal','setAuto','takeLoan','upgradeUnits','mergeStacks','rush','setSpec','setAutoRef','startProject','setResearch','researchPact','shareTech','startProgram','cyberAttack','bioStrike','askTech'],
     MIL:['bombard','combinedAttack','launch'],
     ECO:['buy','sell','cancelDeal','createCartel','embargo','joinCartel','leaveCartel','liftEmbargo','proposeDeal'],
     POL:['moveParty','setDoctrine','setPolicy']
