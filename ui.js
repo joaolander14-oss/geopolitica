@@ -99,6 +99,66 @@ const UI = (function(){
   /* ---------- desenho ---------- */
   let dirty = true;
   const redraw = () => { dirty = true; };
+  /* ---------- cenas de batalha (v4.8): reencenam o resultado já calculado pelo motor ---------- */
+  const SCN = {q:[], cur:null, after:[], saved:null, off: localStorage.getItem('geo_cine') === '0'};
+  const SC_MS = 2300, _stripe = {};
+  function stripePat(c1, c2){
+    const key = c1+'|'+c2; if (_stripe[key]) return _stripe[key];
+    const c = document.createElement('canvas'); c.width = 12; c.height = 12; const x = c.getContext('2d'); x.fillStyle = c1; x.fillRect(0,0,12,12); x.fillStyle = c2;
+    x.beginPath(); x.moveTo(0,6); x.lineTo(6,0); x.lineTo(12,0); x.lineTo(0,12); x.closePath(); x.fill(); x.beginPath(); x.moveTo(12,6); x.lineTo(6,12); x.lineTo(12,12); x.closePath(); x.fill();
+    return _stripe[key] = ctx.createPattern(c, 'repeat');
+  }
+  function sceneWanted(e, me0){ if (SCN.off || S.auto || !G.prov[e.loc]) return false; return !!((me0 && (e.ao === me0.id || e.do === me0.id)) || (visibleLoc(e.loc) && S.k >= 3)); }
+  function enqueueScene(e){ if (SCN.q.length >= 6) return false; SCN.q.push(e); if (!SCN.cur) nextScene(); return true; }
+  function endCine(){
+    SCN.cur = null; SCN.q = []; document.body.classList.remove('cine'); $('#cine').style.display = 'none';
+    if (SCN.saved){ viewTo(SCN.saved.k, SCN.saved.tx, SCN.saved.ty); SCN.saved = null; }
+    const rep = SCN.after.shift(); SCN.after = []; if (rep) showReportNow(rep); redraw();
+  }
+  function nextScene(){
+    const e = SCN.q.shift(); if (!e){ endCine(); return; }
+    if (!SCN.saved) SCN.saved = {k:S.k, tx:S.tx, ty:S.ty};
+    document.body.classList.add('cine'); $('#cine').style.display = 'block';
+    const me0 = Game.curActor(), x1 = LX(e.loc), y1 = LY(e.loc), x0 = e.from ? LX(e.from) : x1 - 6, y0 = e.from ? LY(e.from) : y1;
+    const dx = x1-x0, dy = y1-y0, len = Math.hypot(dx,dy) || 6, ux = dx/len, uy = dy/len;
+    const sx0 = x0 + ux*len*.2, sy0 = y0 + uy*len*.2, L = len*1.35;
+    const lotA = Math.max(1, Math.ceil(e.a0/22)), lotD = Math.max(1, Math.ceil(e.d0/22)), nA = Math.min(24, Math.max(3, Math.round(e.a0/lotA))), nD = Math.min(24, Math.max(3, Math.round(e.d0/lotD)));
+    const mk = (n, side, lost, tot, lot) => { const dots = []; for (let i=0;i<n;i++) dots.push({side, off:(Math.random()-.5)*2, gap:.03 + (i/n)*.2 + Math.random()*.03, die:Infinity, ph:Math.random()*6});
+      const dead = Math.min(n - (lost < tot ? 1 : 0), lost ? Math.max(1, Math.round(lost/lot)) : 0), idx = dots.map((_,i) => i).sort(() => Math.random()-.5).slice(0, dead);
+      idx.forEach((di,j) => { dots[di].die = .2 + .32*((j+Math.random()*.9)/Math.max(1,dead)); }); return dots; };
+    const dA = mk(nA, 'a', e.a, e.a0, lotA), dD = mk(nD, 'd', e.d, e.d0, lotD);
+    const rr = (e.d/Math.max(1,e.d0)) - (e.a/Math.max(1,e.a0)), pf = e.cap ? .98 : .38 + Math.max(-.35, Math.min(.35, rr))*.7;
+    const Ao = G.actors[e.ao], Do = G.actors[e.do];
+    SCN.cur = {e, t0:performance.now(), dots:dA.concat(dD), sx0, sy0, ux, uy, L, w:len*.4, ang:Math.atan2(uy,ux), pf, cap:e.cap, rec:e.rec,
+      oldCol: ownerColor(e.do, me0), newCol: ownerColor(e.ao, me0), ca: Ao ? Ao.color : '#ff6b5e', cd: Do ? Do.color : '#6fa8ff', capSet:0};
+    $('#cineCap').textContent = `⚔️ ${Ao ? Ao.name : '?'} ataca ${PM[e.loc].n}`;
+    const k2 = Math.max(S.k, Math.min(70, S.W*.38/Math.max(len,1))); viewTo(k2, S.W/2 - x1*k2, S.H/2 - y1*k2);
+  }
+  function drawScene(){
+    const sc = SCN.cur; if (!sc) return; const t = performance.now() - sc.t0, f = Math.min(1, t/SC_MS), d = S.d, k = S.k, e = sc.e, path = ppaths[e.loc]; if (!path) return;
+    const ez = x => 1 - Math.pow(1 - Math.max(0, Math.min(1, x)), 3);
+    let pl; if (f < .17) pl = .05 + .33*ez(f/.17); else if (f < .52) pl = .38 + (sc.pf-.38)*ez((f-.17)/.35); else pl = sc.pf + ((sc.cap ? 1.05 : .25) - sc.pf)*ez((f-.52)/.28);
+    pl = .22 + .75*pl;   // mapeia a linha para dentro da província
+    ctx.save(); ctx.setTransform(d*k,0,0,d*k,d*S.tx,d*S.ty); ctx.clip(path);
+    if (S.mode === 'politico'){ ctx.fillStyle = sc.oldCol; ctx.fillRect(-1e4,-1e4,2e4,2e4);
+      if (sc.cap && f > .17){ ctx.save(); ctx.translate(sc.sx0, sc.sy0); ctx.rotate(sc.ang); ctx.globalAlpha = .95; ctx.fillStyle = sc.newCol; ctx.fillRect(-1e4, -1e4, 1e4 + pl*sc.L, 2e4); ctx.restore(); } }
+    if (sc.cap && f > .5 && f < .78){ ctx.globalAlpha = .5*Math.sin(((f-.5)/.28)*Math.PI); ctx.fillStyle = sc.rec ? '#ffd400' : '#ff3b30'; ctx.fillRect(-1e4,-1e4,2e4,2e4); }
+    ctx.restore();
+    ctx.save(); ctx.setTransform(d*k,0,0,d*k,d*S.tx,d*S.ty); ctx.strokeStyle = '#fff'; ctx.lineWidth = 3/k; ctx.stroke(path); ctx.clip(path); ctx.setTransform(d,0,0,d,0,0);
+    const P = p => ({x:(sc.sx0 + sc.ux*sc.L*p)*k + S.tx, y:(sc.sy0 + sc.uy*sc.L*p)*k + S.ty}), vx = -sc.uy, vy = sc.ux;
+    sc.dots.forEach((dt, i) => {
+      let p = dt.side === 'a' ? pl - dt.gap : pl + dt.gap; if (!sc.cap && f > .52 && dt.side === 'a') p -= .3*ez((f-.52)/.28);
+      p = Math.max(-.2, Math.min(1.05, p)); const c = P(p), wob = Math.sin(t/160 + dt.ph)*.05, o = (dt.off + wob)*sc.w*k;
+      let al = 1; if (dt.side === 'd' && sc.cap && f > .52) al = 1 - ez((f-.52)/.2);
+      if (f >= dt.die){ if (!dt.dead){ dt.dead = true; dt.dieAt = t; } const q = (t-dt.dieAt)/260; if (q >= 1) return; al *= 1 - q; ctx.globalAlpha = al; ctx.strokeStyle = '#ff5a4a'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(c.x + vx*o, c.y + vy*o, 6 + 12*q, 0, 6.283); ctx.stroke(); }
+      if (al <= .02) return; const x = c.x + vx*o, y = c.y + vy*o; ctx.globalAlpha = al; ctx.fillStyle = dt.side === 'a' ? sc.ca : sc.cd; ctx.strokeStyle = '#000'; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.arc(x, y, 6.5, 0, 6.283); ctx.fill(); ctx.stroke();
+      drawGI(x, y, 9, 'u', dt.side === 'a' ? e.at : e.dt, '#ffffff'); });
+    ctx.globalAlpha = 1; const c0 = P(pl); ctx.strokeStyle = sc.rec ? '#ffd400' : '#ff6b5e'; ctx.lineWidth = 2.4; ctx.setLineDash([6,4]); ctx.lineDashOffset = -(t/40)%10;
+    ctx.beginPath(); ctx.moveTo(c0.x + vx*sc.w*k*1.4, c0.y + vy*sc.w*k*1.4); ctx.lineTo(c0.x - vx*sc.w*k*1.4, c0.y - vy*sc.w*k*1.4); ctx.stroke(); ctx.setLineDash([]); ctx.restore();
+    if (f > .55 && !sc.capSet){ sc.capSet = 1; const nm = PM[e.loc].n; $('#cineCap').textContent = sc.cap ? (sc.rec ? `🚩 Reconquista de ${nm}!` : `🚩 ${nm} tomada!`) : (e.d/Math.max(1,e.d0) > e.a/Math.max(1,e.a0) ? '⚔️ Defesa abalada, mas a província resiste' : '🛡️ Ataque repelido'); }
+  }
+  $('#cineOff').checked = SCN.off; $('#cineSkip').onclick = () => endCine();
+  $('#cineOff').onchange = e => { SCN.off = e.target.checked; localStorage.setItem('geo_cine', SCN.off ? '0' : '1'); if (SCN.off) endCine(); };
   /* ---------- animações (v4.4): tween, zoom suave, deslizar de tropas, flashes, formigas ---------- */
   const FX = {list:[], tw:[], last:0};
   const eoc = t => 1 - Math.pow(1-t, 3);
@@ -107,6 +167,7 @@ const UI = (function(){
     const t = performance.now(); let need = false;
     if (FX.tw.length){ FX.tw = FX.tw.filter(w => { const p = Math.min(1, (t-w.t0)/w.ms); try { w.fn(eoc(p), p); } catch(e){} if (p >= 1){ if (w.done) w.done(); return false; } return true; }); need = true; }
     if (FX.list.length){ FX.list = FX.list.filter(f => t - f.t0 < f.ms); need = true; }
+    if (SCN.cur){ if (t - SCN.cur.t0 >= SC_MS){ SCN.cur = null; if (SCN.q.length) nextScene(); else endCine(); } need = true; }
     if (S.vt){ const v = S.vt; S.k += (v.k-S.k)*.22; S.tx += (v.tx-S.tx)*.22; S.ty += (v.ty-S.ty)*.22;
       if (Math.abs(v.k-S.k) < .002*S.k && Math.abs(v.tx-S.tx) < .4 && Math.abs(v.ty-S.ty) < .4){ S.k = v.k; S.tx = v.tx; S.ty = v.ty; S.vt = null; } need = true; }
     if ((S.move || S.mis || S.ordAnim || S.frontAnim) && t - FX.last > 45) need = true;
@@ -134,7 +195,8 @@ const UI = (function(){
       Object.values(moves).filter(m => visibleLoc(m.from) || visibleLoc(m.to)).slice(0, 50).forEach(m => FX.list.push(Object.assign({k:'slide', t0, ms:750}, m)));
     }
     lastSnap = ns;
-    (G.bq || []).forEach(e => { if (e.id > seenB && FX.list.length < 140) FX.list.push({k:'flash', t0, ms:1500, loc:e.loc, a:e.a, d:e.d, kind:e.k, cap:e.cap}); }); seenB = G.bseq || seenB;
+    (G.bq || []).forEach(e => { if (e.id <= seenB) return; if (e.sc && e.k === 'b' && sceneWanted(e, me0) && enqueueScene(e)) return;
+      if (FX.list.length < 140) FX.list.push({k:'flash', t0, ms:1500, loc:e.loc, a:e.a, d:e.d, kind:e.k, cap:e.cap}); }); seenB = G.bseq || seenB;
     if (me0){ const cur = {}; me0.prov.forEach(p => cur[p] = G.prov[p].b.length);
       if (lastBld && lastBld.id === me0.id){ for (const p in cur) if (lastBld.m[p] !== undefined && cur[p] > lastBld.m[p]) FX.list.push({k:'pulse', t0, ms:1500, loc:p}); }
       lastBld = {id:me0.id, m:cur}; }
@@ -227,6 +289,11 @@ const UI = (function(){
       for (const p of PROVS){ const o = G.prov[p.id].o; if (o!==me.id && Game.atWar(me.id,o)) ctx.stroke(ppaths[p.id]); }
       ctx.setLineDash([]);
     }
+    // território contestado: listras com as cores dos dois lados (trocou de mãos há pouco ou combate recente)
+    if (k >= 1.4){ for (const p of PROVS){ const P = G.prov[p.id]; let other = null;
+        if (P.prev && P.prev !== P.o && G.turn - (P.since||0) <= 2) other = P.prev; else if (P.pr && P.pr.v > .05 && P.pr.o !== P.o) other = P.pr.o;
+        if (!other || !G.actors[other] || !G.actors[P.o]) continue; const pat = stripePat(G.actors[P.o].color, G.actors[other].color); pat.setTransform(new DOMMatrix().scale(1/(d*k)));
+        ctx.globalAlpha = .45; ctx.fillStyle = pat; ctx.fill(ppaths[p.id]); ctx.globalAlpha = 1; } }
     // linha de frente: pressão contínua dos atacantes dentro da província (pontos avançando)
     { let any = false; const tnow = performance.now();
       for (const p of PROVS){ const pr = G.prov[p.id].pr; if (!pr || pr.v < .05) continue; const A = G.actors[pr.o]; if (!A) continue; any = true;
@@ -334,6 +401,7 @@ const UI = (function(){
         drawGI(x, y, 15, 'r', key, R0.raw ? GI_COL.raw : GI_COL.ind); }
     }
     for (const id of corder){ const o = G.prov[BYC[id][0]].o; if (!warOwners.has(o)) continue; const c = CM[id]; const x = c.px*k+S.tx, y = c.py*k+S.ty; if (c.area*k*k*.6 < 500) continue; if (x<0||x>S.W||y<0||y>S.H) continue; ctx.font='13px "Segoe UI"'; ctx.fillStyle='#fff'; ctx.fillText('⚔️', x, y+14); }
+    drawScene();
     drawFX(sx, sy, drawSym, me);
   }
   function hit(mx,my){
@@ -1385,7 +1453,8 @@ const UI = (function(){
       h += `<div><span style="font-size:20px">${M.ico}</span><span class="grow"><b>${M.n}</b> <span class="small muted">tec ${M.tech}</span><br><span class="small muted">${M.d}</span></span>${have?'<span class="ok">✔ liberado</span>':`<button class="small" data-unlm="${m}" ${a.tech<M.tech?'disabled':''}>${fmt(a.inc*6)}</button>`}</div>`; });
     modal(h + '</div>', 'wide');
   }
-  function showReport(rep){
+  function showReport(rep){ if (SCN.cur || SCN.q.length){ SCN.after.push(rep); return; } showReportNow(rep); }
+  function showReportNow(rep){
     modalKind = 'screen';
     const types = new Set(Object.keys(rep.att0).concat(Object.keys(rep.def0)));
     const row = (side0, side1) => [...types].filter(t => side0[t]).map(t => `<div>${UNITS[t].ico} ${UNITS[t].n}: ${side0[t]} → <b>${Math.max(0,side1[t]||0)}</b></div>`).join('') || '<div class="muted">—</div>';
@@ -1692,5 +1761,5 @@ const UI = (function(){
     if (S.mis && fn==='MIL.launch') endMove();
   }
   function begin(){ G = Game.G; lastNews = null; S.sel = Game.findPlayerActor(0).capP; S.tab = 'nacao'; S.auto = false; endMove(); closeModal(); modalKind = null; document.body.classList.remove('online'); $('#tutor').style.display = 'none'; renderModes(); fit(); fitRegion(); renderAll(); focusOn(S.sel, 2.4); }
-  return {FX, begin, closeModal, showArtScreen, enterOnline, onNetChange, onRemote, toast, snapOf, S, renderAll, focusOn, showBuildScreen, showTroopsScreen, showResScreen, showMisScreen, showUnlockScreen, showReport, startMissile, startFromSetup, setSetup:p=>{setupPlayers=p;}, getG:()=>G, startMove, clickProv, endMove};
+  return {FX, SCN, begin, closeModal, showArtScreen, enterOnline, onNetChange, onRemote, toast, snapOf, S, renderAll, focusOn, showBuildScreen, showTroopsScreen, showResScreen, showMisScreen, showUnlockScreen, showReport, startMissile, startFromSetup, setSetup:p=>{setupPlayers=p;}, getG:()=>G, startMove, clickProv, endMove};
 })();

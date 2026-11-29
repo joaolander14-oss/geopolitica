@@ -340,7 +340,9 @@ const MIL = (function(){
     I_.log((captured?'🚩 ':'⚔️ ')+msg, 'battle', [aid, oldOwner||ctx.defOwner], !humanIn && !(captured && isP && (E_.PM[loc].f&1)));
     const rep = {loc, mode, a:aid, d:ctx.defOwner, att0:att, def0:ctx.defMap, att1:r.att, def1:r.def, rounds:r.rounds, captured, win, msg, turn:GG.turn, bonus:{dbonus:ctx.dbonus, amph:ctx.amph, firstA:ctx.firstA, firstD:ctx.firstD, ter:ctx.ter, cerco:ctx.cerco, sup:ctx.sup}};
     if (humanIn){ GG.reports = GG.reports || {}; [aid, ctx.defOwner, oldOwner].forEach(o => { if (o && GG.actors[o] && GG.actors[o].human>=0) GG.reports[o] = rep; }); }
-    noteB(loc, Object.values(attLost).reduce((s,v)=>s+v,0), Object.values(defLost).reduce((s,v)=>s+v,0), 'b', captured);
+    { const top = m => Object.keys(m).sort((x,y) => m[y]-m[x])[0] || 'inf', sm = m => Object.values(m).reduce((s,v)=>s+v,0);
+      const aLs = sm(attLost), dLs = sm(defLost);
+      noteB(loc, aLs, dLs, 'b', captured, isP && (aLs || dLs) ? {ao:aid, do:oldOwner || ctx.defOwner, from:from && !E_.isZone(from) ? from : null, a0:sm(att), d0:sm(ctx.defMap), at:top(att), dt:top(ctx.defMap), rec:!!(captured && PM_c(loc)===aid), sc:1} : null); }
     if (captured) L.pr = null;
     else if (isP && ctx.prOwnerHostile && (mode==='land' || mode==='amph' || mode==='para') && from && !E_.isZone(from)){
       const dT = Object.values(ctx.defMap).reduce((s,v)=>s+v,0) || 1, kT = Object.values(defLost).reduce((s,v)=>s+v,0), aT = Object.values(att).reduce((s,v)=>s+v,0) || 1, aL = Object.values(attLost).reduce((s,v)=>s+v,0);
@@ -464,9 +466,10 @@ const MIL = (function(){
     noteB(target, Object.values(attLost).reduce((s,v)=>s+v,0), kTot, 'a');
     return {ok:true, msg};
   }
-  function noteB(loc, aL, dL, kind, cap){
+  const PM_c = id => Game.PM[id] ? Game.PM[id].c : null;
+  function noteB(loc, aL, dL, kind, cap, extra){
     const GG = g(); GG.bq = GG.bq || []; GG.bseq = (GG.bseq||0) + 1;
-    GG.bq.push({id:GG.bseq, loc, a:aL||0, d:dL||0, k:kind||'b', cap:!!cap}); if (GG.bq.length > 40) GG.bq.shift();
+    GG.bq.push(Object.assign({id:GG.bseq, loc, a:aL||0, d:dL||0, k:kind||'b', cap:!!cap}, extra || {})); if (GG.bq.length > 40) GG.bq.shift();
   }
   function sweepStep(){
     const E_ = Game;

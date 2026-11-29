@@ -212,3 +212,9 @@ h3{font-size:14px;font-weight:700}
 .tnode2 .tn{font-weight:600;font-size:12.5px}.tnode2 .tdesc{font-size:11px;color:#c8d6e6}
 .tnode2.open{border-color:#5db3c9;cursor:pointer}.tnode2.open:hover{background:#17293a}
 .tnode2.tgt{border-color:#f0c85a;background:#2a2410}.tnode2.done{border-color:#3a6a3a;background:#14261a}.tnode2.lock{opacity:.5}
+
+#cine{position:absolute;inset:0;display:none;z-index:7;box-shadow:inset 0 34px 0 rgba(0,0,0,.6),inset 0 -34px 0 rgba(0,0,0,.6);cursor:default}
+#cineBar{position:absolute;right:10px;top:4px;display:flex;gap:8px;align-items:center;color:#cbd7e6}
+#cineCap{position:absolute;left:0;right:0;bottom:6px;text-align:center;font-family:'Rajdhani',sans-serif;font-size:19px;color:#ffe9a8;text-shadow:0 2px 6px #000}
+body.cine #tutor{display:none!important}
+body.cine #side,body.cine #top{opacity:.35;pointer-events:none;transition:opacity .2s}
