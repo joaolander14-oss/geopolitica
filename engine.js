@@ -426,7 +426,7 @@ const Game = (function(){
   const techMsg = (need, trk) => `Exige ${Math.ceil(need)-1} tecnologias da árvore ${TRACKS.find(t => t.id===(trk||'mil')).n} (aba Pesquisa).`;
   const catTrk = c => c==='mil' ? 'mil' : c==='gov' ? 'sci' : 'eco';
   function grantTechs(a, lvl){
-    a.techs = a.techs || {};
+    a.techs = a.techs || {}; lvl = Math.max(1, lvl-3);      // todos começam só com o básico: o resto é pesquisado na partida
     TRACKS.forEach(tr => { TECHS.filter(t => t.trk===tr.id).sort((x,y) => x.era-y.era).forEach(T => {
       if (T.era > lvl || a.techs[T.id] || (T.req||[]).some(r => !a.techs[r])) return;
       if (T.grp){ const sib = TECHS.filter(o => o.grp===T.grp); if (sib.some(o => a.techs[o.id])) return; a.techs[pick(sib).id] = 1; return; }
