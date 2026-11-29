@@ -1927,16 +1927,30 @@ const UI = (function(){
   }
 
   /* ---------- menu e setup ---------- */
+  const APP_VER = 'v4.21';
   function showMenu(){
     modalKind = 'menu';
-    modal(`<h1 class="title">🌍 GeoPolítica <small style="font-size:14px;color:var(--mut)">v4.5</small></h1><div class="sub">Geopolítica, províncias, construções, tropas estilo atWar, política e traições — ${IDS.length} nações, ${PROVS.length} províncias.</div>
-      ${G?`<button class="choice" data-mn="resume">▶ Continuar partida atual</button>`:''}
-      <button class="choice" data-mn="new">🆕 Novo jogo<small>Escolha 1–4 jogadores (revezando no mesmo computador) e seus países e finais históricos.</small></button>
-      <button class="choice" data-mn="tutorial">🎓 Tutorial guiado com voz<small>Uma partida de treino que ensina tudo: economia, política, tropas, guerra, mísseis, diplomacia e o modo online — narrado em português.</small></button>
-      <button class="choice" data-mn="online">🌐 Jogar online<small>Crie uma sala e convide amigos pelo código (até 4 jogadores, turnos simultâneos), ou entre numa sala.</small></button>
-      <button class="choice" data-mn="slots">💾 Salvar / carregar / exportar<small>5 slots + autosave, exportação e importação de arquivo.</small></button>
-      <button class="choice" data-mn="help">📖 Como jogar</button>`);
+    const am = Store.meta(0), card = (k, ico, t, d, key, cls) => `<button class="mcard ${cls||''}" data-mn="${k}"><span class="mi">${ico}</span><span class="mt">${t}<kbd>${key}</kbd></span><small>${d}</small></button>`;
+    const cont = G ? `<button class="mhero" data-mn="resume"><span class="mi">▶</span><span><b>Continuar partida atual</b><small>${(Game.curActor ? (Game.curActor()||{}).name : '') || ''} · ${MESES[G.month]||''}/${G.year}</small></span><kbd>Enter</kbd></button>`
+      : am ? `<button class="mhero" data-mn="auto"><span class="mi">▶</span><span><b>Continuar do autosave</b><small>${am.who} · ${MESES[am.month]}/${am.year} · ${new Date(am.at).toLocaleString('pt-BR')}</small></span><kbd>Enter</kbd></button>` : '';
+    modal(`<div class="mhead"><div class="globe">🌍</div><h1 class="title">GeoPolítica <small>${APP_VER}</small></h1><div class="sub">Geopolítica, províncias, construções, tropas, política, pesquisa e traições — ${IDS.length} nações, ${PROVS.length} províncias, 1 turno = 1 mês.</div></div>
+      ${cont}
+      <div class="mgrid">
+        ${card('new','🆕','Novo jogo','1–4 jogadores no mesmo computador, países, regiões e finais históricos.','N')}
+        ${card('tutorial','🎓','Tutorial com voz','Partida de treino narrada em português que ensina tudo.','T')}
+        ${card('online','🌐','Jogar online','Crie uma sala ou entre com um código (até 4 jogadores).','O')}
+        ${card('slots','💾','Salvar / carregar','5 slots + autosave, exportar e importar arquivo.','S')}
+        ${card('help','📖','Como jogar','Resumo das regras, abas e atalhos.','H')}
+        ${card('about','✨','Novidades','O que há de novo nesta versão.','V')}
+      </div>
+      <div class="mfoot"><label><input type="checkbox" id="mCine" ${SCN.off?'':'checked'}> cenas de batalha</label><span class="grow"></span><span>Atalhos: N, T, O, S, H, V · Esc fecha</span></div>`);
+    const c = document.getElementById('mCine'); if (c) c.onchange = e => { SCN.off = !e.target.checked; localStorage.setItem('geo_cine', SCN.off ? '0' : '1'); const o = document.getElementById('cineOff'); if (o) o.checked = SCN.off; };
   }
+  document.addEventListener('keydown', e => {
+    if (modalKind !== 'menu' || e.ctrlKey || e.metaKey || e.altKey || /INPUT|SELECT|TEXTAREA/.test((e.target||{}).tagName||'')) return;
+    const m = {n:'new', t:'tutorial', o:'online', s:'slots', h:'help', v:'about'}[e.key.toLowerCase()];
+    if (m){ e.preventDefault(); menuAct(m); } else if (e.key==='Enter'){ const b = ov.querySelector('.mhero'); if (b){ e.preventDefault(); b.click(); } }
+  });
   function helpHtml(){
     return `<h2>📖 Como jogar</h2><div class="small" style="line-height:1.55">
     <p>Cada turno = 1 mês. Ajuste orçamento, leis, construções e tropas e clique em <b>Fim do turno</b>.</p>
@@ -1962,6 +1976,13 @@ const UI = (function(){
     else if (k==='load'){ if (Game.load()){ G = Game.G; closeModal(); modalKind=null; S.sel=null; endMove(); renderModes(); fit(); fitRegion(); renderAll(); toast('Jogo carregado.'); } }
     else if (k==='save'){ Game.save(); toast('Jogo salvo.'); }
     else if (k==='help'){ modalKind='menu'; modal(helpHtml()); }
+    else if (k==='auto'){ Store.load(0).then(ok => { if (ok){ afterLoad(); toast('Autosave carregado.'); } else toast('Falha ao carregar o autosave.'); }); }
+    else if (k==='about'){ modalKind='menu'; modal(`<h2>✨ Novidades — ${APP_VER}</h2><div class="small" style="line-height:1.6"><ul>
+      <li><b>Programas nacionais:</b> espacial, guerra cibernética, armas biológicas, vigilância em massa e energia nuclear civil.</li>
+      <li><b>Pesquisa:</b> 12 eras, custo que cresce com o que você já sabe, bônus para quem está atrás, melhorias nas unidades, pactos e presentes de tecnologia.</li>
+      <li><b>Diplomacia:</b> pacto de compartilhamento de inteligência e pedido de tecnologia a aliados.</li>
+      <li><b>Batalhas:</b> cenas animadas por tipo de unidade, frente orgânica e fogo de artilharia.</li>
+      <li><b>Modo online</b>, <b>tutorial com voz</b>, névoa de guerra, 88 eventos e 72 tipos de unidade.</li></ul></div><div class="row" style="margin-top:8px"><span class="grow"></span><button data-mn="back">⬅ Voltar</button></div>`); }
     else if (k==='back') showMenu();
     else if (k==='close'){ closeModal(); modalKind='over-seen'; }
   };

@@ -224,3 +224,18 @@ body.cine #side,body.cine #top{opacity:.35;pointer-events:none;transition:opacit
 .chc .cht{margin-bottom:3px}
 .chu{display:inline-flex;align-items:center;gap:3px;background:#12202c;border-radius:5px;padding:1px 5px;margin:1px 2px;transition:opacity .3s}
 .chu.dead{opacity:.35}
+
+/* menu principal */
+.mhead{text-align:center;padding:6px 0 10px;background:radial-gradient(ellipse at 50% 0,#1d3a5a55,transparent 70%)}
+.mhead .globe{font-size:46px;animation:gspin 6s ease-in-out infinite alternate;display:inline-block}
+@keyframes gspin{from{transform:rotate(-12deg) scale(1)}to{transform:rotate(12deg) scale(1.08)}}
+.mhead .title{margin:2px 0;font-size:34px;color:var(--ac)} .mhead .title small{font-size:13px;color:var(--mut)}
+.mhead .sub{color:var(--mut);font-size:13px;max-width:460px;margin:0 auto}
+.mhero{display:flex;align-items:center;gap:12px;width:100%;margin:10px 0;padding:12px 14px;border:1px solid var(--ac);background:linear-gradient(90deg,#3a2f12,#1b2a3a);border-radius:10px;color:var(--tx);cursor:pointer;text-align:left;font-size:16px}
+.mhero:hover{filter:brightness(1.2)} .mhero .mi{font-size:26px;color:var(--ac)} .mhero b{display:block;font-size:17px} .mhero small{color:var(--mut);font-size:12px} .mhero kbd{margin-left:auto}
+.mgrid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:6px 0}
+.mcard{display:flex;flex-direction:column;gap:2px;text-align:left;padding:10px 12px;border-radius:10px;border:1px solid var(--line);background:var(--bg3);color:var(--tx);cursor:pointer;transition:transform .12s,border-color .12s}
+.mcard:hover{transform:translateY(-2px);border-color:var(--blue)} .mcard .mi{font-size:22px} .mcard .mt{font-family:'Rajdhani','Segoe UI',sans-serif;font-size:17px;font-weight:700;display:flex;align-items:center} .mcard small{color:var(--mut);font-size:12px}
+kbd{margin-left:auto;font-size:11px;padding:1px 6px;border:1px solid var(--line);border-radius:4px;color:var(--mut);background:#0006}
+.mfoot{display:flex;align-items:center;gap:10px;margin-top:8px;padding-top:8px;border-top:1px solid var(--line);font-size:12px;color:var(--mut)} .mfoot .grow{flex:1}
+@media (max-width:520px){.mgrid{grid-template-columns:1fr}}
