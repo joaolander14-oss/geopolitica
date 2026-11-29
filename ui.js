@@ -734,9 +734,10 @@ const UI = (function(){
     else if (rel.some(n => n.type==='battle' && /Míssil|míssil|🛰️|🎯|🧨|🌊|🌀|🔥|☄️|🌍|interceptado/.test(n.text))) SFX.play('missile');
     else if (rel.some(n => n.type==='battle' && n.text.startsWith('🚩'))) SFX.play('capture');
     else if (has('battle')) SFX.play('battle');
-    else if (has('betray')) SFX.play('betray'); else if (has('war')) SFX.play('war'); else if (has('peace')) SFX.play('peace'); else if (has('build')) SFX.play('build');
+    else if (has('betray')) SFX.play('betray'); else if (rel.some(n => n.type==='war' && me0 && n.who.includes(me0.id) && /declar|invad|ataca/i.test(n.text))) SFX.play('siren'); else if (has('war')) SFX.play('war'); else if (rel.some(n => n.type==='diplo' && me0 && n.who.includes(me0.id))) SFX.play('radio'); else if (has('peace')) SFX.play('peace'); else if (has('build')) SFX.play('build');
   }
-  function renderAll(){ detectFX(); renderTop(); renderTabs(); renderPanel(); redraw(); checkModals(); playNews(); }
+  const EV_SND = {agente_duplo:'morse', vazamento_docs:'morse', sabotagem_ok:'morse', rede_desmantelada:'morse', decodificacao:'morse', cupula:'radio', embaixador_exp:'radio', asilo:'radio', alianca_prop:'radio', mediacao:'radio', incidente_front:'radio', visita_estado:'radio', ultimato:'siren', sancao_coletiva:'radio', ruptura:'radio', mobiliza_geral:'march', motim:'march', ataque_surpresa:'siren', desercao:'march'};
+  function renderAll(){ detectFX(); { const m0 = Game.curActor(); SFX.drone(!!(m0 && Game.warsOf(m0.id).length)); } renderTop(); renderTabs(); renderPanel(); redraw(); checkModals(); playNews(); }
   function renderPanel(){
     const p = $('#panel'); const keep = p.scrollTop; const a = me(); let h = '';
     if (!a && ['nacao','visao','pesquisa','economia','politica','politicas','militar','objetivo'].includes(S.tab)) h = '<p class="muted">Você não tem uma nação neste momento.</p>';
@@ -1348,7 +1349,7 @@ const UI = (function(){
       case 'scrM': showMisScreen(); return;
       case 'scrU': showUnlockScreen(); return;
       case 'auto': Game.setAuto(a.id, b.checked); return;
-      case 'act': toast(Game.doAction(a.id, d.n, d.r)); break;
+      case 'act': if (d.n==='mobilizar') SFX.play('march'); toast(Game.doAction(a.id, d.n, d.r)); break;
       case 'pick': S.pick = S.pick===+d.id ? null : +d.id; renderPanel(); return;
       case 'nom': { const r = Game.appoint(a.id, d.r, S.pick); S.pick = null; toast(r.msg, 4200); break; }
       case 'poolnew': toast(Game.refreshPool(a.id).msg, 3500); break;
@@ -1520,7 +1521,7 @@ const UI = (function(){
     if (q){
       const info = Game.eventInfo(a.id, q);
       if (!info){ G.events[a.id].shift(); return checkModals(); }
-      modalKind = 'event'; SFX.play('alert');
+      modalKind = 'event'; SFX.play(EV_SND[q.id] || 'alert');
       modal(`${hero(q.type==='terms'?'terms':q.id)}<h2>${info.title}</h2><p>${info.text}</p>${info.choices.map((c,i)=>`<button class="choice" data-ev="${i}">${c.t}<small>${c.d}</small></button>`).join('')}`);
       return;
     }
