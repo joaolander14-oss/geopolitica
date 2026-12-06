@@ -590,12 +590,18 @@ const UI = (function(){
       else { if (!(o in col)) col[o] = ownerColor(o, me); c = col[o]; }
       ctx.fillStyle = c; ctx.fill(ppaths[p.id]);
     }
-    if (S.mode==='terreno' && k >= 1.1){ const pts = terPats(); for (const p of PROVS){ const pt = pts[G.prov[p.id].ter]; if (!pt) continue; pt.setTransform(new DOMMatrix().scale(1/(d*k))); ctx.globalAlpha = .55; ctx.fillStyle = pt; ctx.fill(ppaths[p.id]); } ctx.globalAlpha = 1; }
+    if ((S.mode==='terreno' && k >= 1.1) || (S.mode==='politico' && k >= 1.5)){ const pts = terPats(); for (const p of PROVS){ const pt = pts[G.prov[p.id].ter]; if (!pt) continue; pt.setTransform(new DOMMatrix().scale(1/(d*k))); ctx.globalAlpha = S.mode==='terreno' ? .55 : .2; ctx.fillStyle = pt; ctx.fill(ppaths[p.id]); } ctx.globalAlpha = 1; }
+    { const wN = Math.cos(2*Math.PI*((G.month + .5)/12)); if (S.mode==='politico' || S.mode==='terreno'){ ctx.fillStyle = '#fff';
+        for (const p of PROVS){ const t = G.prov[p.id].ter; const a0 = t==='art' ? .28 : (t==='mont' || t==='flor') && wN > .2 ? .2*wN : 0; if (a0 > 0){ ctx.globalAlpha = a0; ctx.fill(ppaths[p.id]); } }
+        ctx.globalAlpha = 1; } }
     if (S.mode==='politico') for (const p of PROVS){ const A = G.actors[G.prov[p.id].o]; if (A && A.vassalOf && G.actors[A.vassalOf]){ ctx.globalAlpha=.5; ctx.fillStyle=A.color; ctx.fill(ppaths[p.id]); ctx.globalAlpha=1; } }
     ctx.strokeStyle = 'rgba(0,0,0,.28)'; ctx.lineWidth = .5/k;
     if (k > 2.2) for (const p of PROVS) ctx.stroke(ppaths[p.id]);
     ctx.strokeStyle = 'rgba(0,0,0,.55)'; ctx.lineWidth = .8/k;
     for (const id of corder) ctx.stroke(cpaths[id]);
+    if (k >= 1.2){ ctx.lineWidth = 1/k; ctx.strokeStyle = '#2a2000'; ctx.fillStyle = '#ffd34d';
+      for (const id in G.actors){ const A = G.actors[id]; if (!A || A.out || !A.capP) continue; const cx = LX(A.capP), cy = LY(A.capP); if (cx === undefined || cy === undefined) continue;
+        const r = Math.min(7, 5.5)/k; ctx.beginPath(); for (let i = 0; i < 10; i++){ const rr = i % 2 ? r*.45 : r, an = -Math.PI/2 + i*Math.PI/5; ctx.lineTo(cx + Math.cos(an)*rr, cy + Math.sin(an)*rr); } ctx.closePath(); ctx.fill(); ctx.stroke(); } }
     if (S.sel && G.prov[S.sel]){
       const so = G.prov[S.sel].o;
       ctx.strokeStyle = 'rgba(255,255,255,.75)'; ctx.lineWidth = 1.4/k;
@@ -977,7 +983,7 @@ const UI = (function(){
   /* ---------- barra superior ---------- */
   function renderTop(){
     const a = me(); const el = $('#stats');
-    let h = `<div class="chip">📅 <b>${MESES[G.month]}/${G.year}</b></div>`;
+    const wS = Math.cos(2*Math.PI*((G.month + .5)/12)); let h = `<div class="chip" title="Estação no hemisfério norte (o sul é o oposto)">📅 <b>${MESES[G.month]}/${G.year}</b> ${wS > .6 ? '❄️' : wS < -.6 ? '☀️' : G.month < 6 ? '🌱' : '🍂'}</div>`;
     if (G.region && G.region!=='mundo') h += `<div class="chip" title="${REGIONS[G.region].d}">${REGIONS[G.region].n}</div>`;
     if (G.players.length>1) h += `<div class="chip">🎮 <b>${G.players[G.cur].name}</b></div>`;
     if (a){
@@ -1029,7 +1035,30 @@ const UI = (function(){
     else if (has('betray')) SFX.play('betray'); else if (rel.some(n => n.type==='war' && me0 && n.who.includes(me0.id) && /declar|invad|ataca/i.test(n.text))) SFX.play('siren'); else if (has('war')) SFX.play('war'); else if (rel.some(n => n.type==='diplo' && me0 && n.who.includes(me0.id))) SFX.play('radio'); else if (has('peace')) SFX.play('peace'); else if (has('build')) SFX.play('build');
   }
   const EV_SND = {agente_duplo:'morse', vazamento_docs:'morse', sabotagem_ok:'morse', rede_desmantelada:'morse', decodificacao:'morse', cupula:'radio', embaixador_exp:'radio', asilo:'radio', alianca_prop:'radio', mediacao:'radio', incidente_front:'radio', visita_estado:'radio', ultimato:'siren', sancao_coletiva:'radio', ruptura:'radio', mobiliza_geral:'march', motim:'march', ataque_surpresa:'siren', desercao:'march'};
-  function renderAll(){ detectFX(); { const m0 = Game.curActor(); const w0 = !!(m0 && Game.warsOf(m0.id).length); SFX.drone(w0); SFX.mood(w0); } renderTop(); renderTabs(); renderPanel(); redraw(); checkModals(); playNews(); }
+  function avatarSvg(l){
+    let h = 0; const nm = l.name || '?'; for (let i = 0; i < nm.length; i++) h = (h*31 + nm.charCodeAt(i)) % 9973;
+    const skin = ['#f1c9a5','#e0ac82','#c68863','#a06a45','#7a4a2e','#f6d7bd'][h % 6], hair = ['#1b1b1b','#3b2a1a','#6b4423','#b8b8b8','#8a5a2b','#d9b36c'][(h >> 3) % 6];
+    const arch = (typeof archetypeOf === 'function' ? archetypeOf(l.traits || []) : '') || '', mil = /milit|guerr|autorit/i.test(arch), sci = /vision|tecn|reform/i.test(arch), suit = mil ? '#4b5a3a' : sci ? '#2d4f7a' : '#4a3a5a';
+    const fem = (h >> 5) % 2, g = (h >> 7) % 3;
+    return `<svg class="avt" viewBox="0 0 40 40" width="34" height="34"><rect width="40" height="40" rx="6" fill="#16212d"/><path d="M6 40c1-9 8-12 14-12s13 3 14 12z" fill="${suit}"/><rect x="17" y="24" width="6" height="6" fill="${skin}"/><ellipse cx="20" cy="17" rx="8" ry="9.5" fill="${skin}"/>${fem ? `<path d="M11 18c-2-10 6-14 10-14s11 4 8 14c0-6-4-8-9-8s-9 2-9 8z" fill="${hair}"/><rect x="10" y="17" width="3" height="11" rx="1.5" fill="${hair}"/><rect x="27" y="17" width="3" height="11" rx="1.5" fill="${hair}"/>` : `<path d="M11.5 15c0-8 5-10 8.5-10s8.500 2 8.500 10c-2-4-5-5-8.500-5s-6.500 1-8.500 5z" fill="${hair}"/>`}<circle cx="16.500" cy="17" r="1.100" fill="#111"/><circle cx="23.500" cy="17" r="1.100" fill="#111"/><path d="M17 22.500q3 2 6 0" stroke="#5a2a20" stroke-width="1.100" fill="none"/>${mil ? '<rect x="14" y="3" width="12" height="4" rx="1" fill="#3a4a2a"/><rect x="12" y="6" width="16" height="2" fill="#2a3a1a"/>' : ''}${g === 2 && !fem ? '<path d="M14 21q6 7 12 0q-2 6-6 6t-6-6z" fill="' + hair + '" opacity=".85"/>' : ''}</svg>`;
+  }
+  function recordHist(abandon){
+    try { const a = Game.curActor() || Game.findPlayerActor(0); if (!a || !G) return; const o = G.over; if (G._hist) return; G._hist = 1;
+      const arr = JSON.parse(localStorage.getItem('geo_hist') || '[]'); const q = Game.qualityIndex(a);
+      arr.push({at:Date.now(), who:a.name, region:G.region, year:G.year, turns:G.turn, win:!!(o && o.human), ending:o && o.ending ? o.ending.nome : (abandon ? 'abandonada' : '—'), gdp:Math.round(Game.actorGdp ? Game.actorGdp(a) : a.c.gdp), pw:Math.round(Game.power(a)), stab:Math.round(a.stab), q:Math.round(q.total), techs:Object.keys(a.techs||{}).length, prov:a.prov.length, mods:(G.mods||[]).join(',')});
+      localStorage.setItem('geo_hist', JSON.stringify(arr.slice(-40))); } catch(e){}
+  }
+  function showHist(){
+    modalKind = 'menu'; let arr = []; try { arr = JSON.parse(localStorage.getItem('geo_hist') || '[]'); } catch(e){}
+    const cur = G && Game.curActor() ? Game.curActor() : null, row = r => `<tr><td>${r.who}</td><td>${r.year}</td><td>${r.turns}</td><td>${r.win ? '🏆 ' : ''}${r.ending}</td><td>${fmt(r.gdp)}</td><td>${r.pw.toLocaleString('pt-BR')}</td><td>${r.q}</td><td>${r.techs}</td></tr>`;
+    const best = k => arr.reduce((m, r) => Math.max(m, r[k] || 0), 0), avg = k => arr.length ? arr.reduce((s, r) => s + (r[k] || 0), 0)/arr.length : 0;
+    let cmp = '';
+    if (cur && G){ const now = {gdp:Math.round(cur.c ? cur.c.gdp : 0), pw:Math.round(Game.power(cur)), q:Math.round(Game.qualityIndex(cur).total), techs:Object.keys(cur.techs||{}).length};
+      const c = (n, v, k) => `<div class="small">${n}: <b>${k==='gdp' ? fmt(v) : v.toLocaleString('pt-BR')}</b> · média das partidas ${k==='gdp' ? fmt(avg(k)) : Math.round(avg(k)).toLocaleString('pt-BR')} · recorde ${k==='gdp' ? fmt(best(k)) : best(k).toLocaleString('pt-BR')} <span class="${v >= avg(k) ? 'ok' : 'bad'}">${v >= avg(k) ? '▲' : '▼'}</span></div>`;
+      cmp = `<h3>Esta partida (${cur.name}) × suas anteriores</h3>${c('PIB',now.gdp,'gdp')}${c('Poder militar',now.pw,'pw')}${c('Qualidade do país',now.q,'q')}${c('Tecnologias',now.techs,'techs')}`; }
+    modal(`<h2>📊 Histórico de partidas</h2>${cmp}${arr.length ? `<table class="hist"><tr><th>País</th><th>Ano</th><th>Meses</th><th>Resultado</th><th>PIB</th><th>Poder</th><th>Qualid.</th><th>Tec.</th></tr>${arr.slice().reverse().slice(0,12).map(row).join('')}</table>` : '<p class="muted">Nenhuma partida registrada ainda. Terminar um jogo (ou começar outro depois de 2 anos) grava os números aqui.</p>'}<div class="row" style="margin-top:8px"><span class="grow"></span><button data-mn="back">⬅ Voltar</button></div>`, 'wide');
+  }
+  function renderAll(){ if (G && G.over && !G._hist) recordHist(false); detectFX(); { const m0 = Game.curActor(); const w0 = !!(m0 && Game.warsOf(m0.id).length); SFX.drone(w0); SFX.mood(w0); } renderTop(); renderTabs(); renderPanel(); redraw(); checkModals(); playNews(); }
   function renderPanel(){
     const p = $('#panel'); const keep = p.scrollTop; const a = me(); let h = '';
     if (!a && ['nacao','visao','pesquisa','economia','politica','politicas','militar','objetivo'].includes(S.tab)) h = '<p class="muted">Você não tem uma nação neste momento.</p>';
@@ -1112,7 +1141,9 @@ const UI = (function(){
     if (a.calls.length) alerts.push(['gold', '🤝 Convocação de aliados aguardando resposta (aba Militar).']);
     if (G.coal && G.coal.on){ if (G.coal.target===a.id) alerts.push(['bad', `🌐 COALIZÃO MUNDIAL contra você: ${G.coal.members.length} nações (${G.coal.members.slice(0,4).map(x => Game.nm(x)).join(', ')}…) sancionam e podem atacar. Baixe a infâmia e faça aliados.`]); else if (G.coal.members.includes(a.id)) alerts.push(['gold', `🌐 Você integra a coalizão contra ${Game.nm(G.coal.target)}.`]); else alerts.push(['muted', `🌐 Coalizão mundial contra ${Game.nm(G.coal.target)} (${G.coal.members.length} membros).`]); }
     else if (G.heg && G.heg.id===a.id && G.heg.share > .13) alerts.push(['gold', `👑 Você domina o cenário (${Math.round(G.heg.share*100)}% do peso mundial): acima de 16% o mundo forma uma coalizão contra você.`]);
-        if (!a.rtarget) alerts.push(['gold', '🔬 Nenhuma pesquisa em andamento.']); if (!a.projq && a.treasury > inc*14) alerts.push(['muted', '🏛️ Caixa folgado: considere um projeto nacional.']);
+        { const nem = G.nem && G.nem[a.id]; if (nem && G.actors[nem]) alerts.push(['gold', `🎯 Sua nêmesis: ${G.actors[nem].name} — ${Game.atWar(a.id, nem) ? 'em guerra com você' : 'vigia e espiona você'}.`]);
+      Object.values(G.actors).filter(x => x.prep && x.prep.t===a.id).forEach(x => alerts.push(['bad', `⚠️ ${x.name} concentra tropas contra você (declaração em ~${x.prep.left} mês(es)).`])); }
+    if (!a.rtarget) alerts.push(['gold', '🔬 Nenhuma pesquisa em andamento.']); if (!a.projq && a.treasury > inc*14) alerts.push(['muted', '🏛️ Caixa folgado: considere um projeto nacional.']);
     const wars = Game.warsOf(a.id), pw = Game.power(a);
     const threats = Game.liveActors().filter(x => x.id!==a.id && !x.vassalOf).map(x => { const hostile = Game.atWar(a.id, x.id), near = a.prov.reduce((m,p) => Math.min(m, x.prov.reduce((mm,q) => Math.min(mm, Game.pdist(p,q)), 99)), 99);
       const lv = Game.intel(a.id, x.id); return {x, hostile, near, lv, ratio:(lv>=2 ? Game.power(x) : lv===1 ? fuzz(Game.power(x), x.id) : 0)/Math.max(1,pw), op:Game.opinion(x.id, a.id)}; })
@@ -1481,7 +1512,7 @@ const UI = (function(){
     const pool = Game.ensurePool(a), lib = GOVS[a.gov].lib, sel = S.pick;
     const slot = r => { const l = a.leaders[r], f = Game.fitScore(l.traits, r), isEx = r==='exec';
       return `<div class="slot" data-slot="${r}"><div class="small muted">${ROLE_N[r]} — ${Game.titleOf(a,r)}</div>
-        <div class="lead" draggable="${!isEx}" data-drag="slot:${r}"><b>${l.name}</b> <span class="small muted">${Math.round(l.age)} anos</span><div class="gold small">${archetypeOf(l.traits)}</div><div class="chips">${traitChips(l)}</div>
+        <div class="lead" draggable="${!isEx}" data-drag="slot:${r}"><span style="float:right">${avatarSvg(l)}</span><b>${l.name}</b> <span class="small muted">${Math.round(l.age)} anos</span><div class="gold small">${archetypeOf(l.traits)}</div><div class="chips">${traitChips(l)}</div>
         <div class="small"><span class="gold" title="Adequação ao cargo">${stars(f)}</span> · lealdade ${l.loyal} · popularidade ${l.pop}</div>${bar(l.loyal,100)}</div>
         <div class="pv small muted">${isEx ? (lib>=.6 ? 'Solte um candidato aqui para <b>apoiá-lo</b> nas próximas eleições.' : 'Solte um candidato aqui para escolher o <b>sucessor</b> (custa 3 meses de receita).') : 'Solte um candidato aqui para nomeá-lo; solte outro cargo para trocar.'}${isEx && a.endorse ? '<div class="gold">Apoio: '+a.endorse.name+'</div>' : ''}</div>
         ${sel ? `<button class="small good" data-a="nom" data-r="${r}">Nomear selecionado aqui</button>` : ''}</div>`; };
@@ -1930,7 +1961,7 @@ const UI = (function(){
   }
 
   /* ---------- menu e setup ---------- */
-  const APP_VER = 'v4.23';
+  const APP_VER = 'v4.24';
   function showMenu(){
     modalKind = 'menu';
     const am = Store.meta(0), card = (k, ico, t, d, key, cls) => `<button class="mcard ${cls||''}" data-mn="${k}"><span class="mi">${ico}</span><span class="mt">${t}<kbd>${key}</kbd></span><small>${d}</small></button>`;
@@ -1945,13 +1976,14 @@ const UI = (function(){
         ${card('slots','💾','Salvar / carregar','5 slots + autosave, exportar e importar arquivo.','S')}
         ${card('help','📖','Como jogar','Resumo das regras, abas e atalhos.','H')}
         ${card('about','✨','Novidades','O que há de novo nesta versão.','V')}
+        ${card('hist','📊','Histórico','Compare esta partida com as anteriores.','R')}
       </div>
       <div class="mfoot"><label><input type="checkbox" id="mCine" ${SCN.off?'':'checked'}> cenas de batalha</label><span class="grow"></span><span>Atalhos: N, T, O, S, H, V · Esc fecha</span></div>`);
     const c = document.getElementById('mCine'); if (c) c.onchange = e => { SCN.off = !e.target.checked; localStorage.setItem('geo_cine', SCN.off ? '0' : '1'); const o = document.getElementById('cineOff'); if (o) o.checked = SCN.off; };
   }
   document.addEventListener('keydown', e => {
     if (modalKind !== 'menu' || e.ctrlKey || e.metaKey || e.altKey || /INPUT|SELECT|TEXTAREA/.test((e.target||{}).tagName||'')) return;
-    const m = {n:'new', t:'tutorial', o:'online', s:'slots', h:'help', v:'about'}[e.key.toLowerCase()];
+    const m = {n:'new', t:'tutorial', o:'online', s:'slots', h:'help', v:'about', r:'hist'}[e.key.toLowerCase()];
     if (m){ e.preventDefault(); menuAct(m); } else if (e.key==='Enter'){ const b = ov.querySelector('.mhero'); if (b){ e.preventDefault(); b.click(); } }
   });
   function helpHtml(){
@@ -1981,17 +2013,19 @@ const UI = (function(){
     else if (k==='help'){ modalKind='menu'; modal(helpHtml()); }
     else if (k==='auto'){ Store.load(0).then(ok => { if (ok){ afterLoad(); toast('Autosave carregado.'); } else toast('Falha ao carregar o autosave.'); }); }
     else if (k==='about'){ modalKind='menu'; modal(`<h2>✨ Novidades — ${APP_VER}</h2><div class="small" style="line-height:1.6"><ul>
+      <li><b>Modificadores de partida</b>, nêmesis dedicada, fase de mobilização antes das guerras, estações do ano, relevo, capitais no mapa, retratos de líderes e histórico de partidas.</li>
       <li><b>Coalizão mundial</b> contra quem domina demais, e economia com freios: teto de crescimento, ciclos de recessão, dinheiro parado perde valor.</li>
       <li><b>Programas nacionais:</b> espacial, guerra cibernética, armas biológicas, vigilância em massa e energia nuclear civil.</li>
       <li><b>Pesquisa:</b> 12 eras, custo que cresce com o que você já sabe, bônus para quem está atrás, melhorias nas unidades, pactos e presentes de tecnologia.</li>
       <li><b>Diplomacia:</b> pacto de compartilhamento de inteligência e pedido de tecnologia a aliados.</li>
       <li><b>Batalhas:</b> cenas animadas por tipo de unidade, frente orgânica e fogo de artilharia.</li>
       <li><b>Modo online</b>, <b>tutorial com voz</b>, névoa de guerra, 88 eventos e 72 tipos de unidade.</li></ul></div><div class="row" style="margin-top:8px"><span class="grow"></span><button data-mn="back">⬅ Voltar</button></div>`); }
+    else if (k==='hist') showHist();
     else if (k==='back') showMenu();
     else if (k==='close'){ closeModal(); modalKind='over-seen'; }
   };
   const sortedCountries = WORLD.slice().sort((a,b)=>a.name.localeCompare(b.name,'pt'));
-  let setupPlayers = [{cid:'BRA', goal:null}];
+  let setupPlayers = [{cid:'BRA', goal:null}], setupMods = [];
   let setupRegion = 'mundo';
   const regionCountries = rid => { const rs = Game.regionIds(rid); return sortedCountries.filter(c => rs.has(c.id)); };
   const topIn = (rid, n, skip) => { const rs = Game.regionIds(rid); return WORLD.filter(c => rs.has(c.id) && !(skip||[]).includes(c.id)).sort((a,b)=>b.gdp-a.gdp).slice(0, n||1).map(c => c.id); };
@@ -2013,6 +2047,7 @@ const UI = (function(){
         <select data-pg="${i}">${gl.map(e=>`<option value="${e.id}" ${e.id===p.goal?'selected':''}>🏆 ${e.nome}</option>`).join('')}</select>
         <div class="info">${gl.find(e=>e.id===p.goal).desc}</div></div>`;
     });
+    h += `<h3>🎲 Modificadores de partida</h3><div class="mods">${Object.keys(Game.MODS).map(k => `<label class="mod" title="${Game.MODS[k].d}"><input type="checkbox" data-mod="${k}" ${setupMods.includes(k)?'checked':''}> ${Game.MODS[k].ico} <b>${Game.MODS[k].n}</b><small>${Game.MODS[k].d}</small></label>`).join('')}</div>`;
     h += `<div class="row"><label>Bots com objetivo de final:</label><select id="nBot">${[0,3,5,7,10,15].map(n=>`<option ${n===7?'selected':''}>${n}</option>`).join('')}</select></div>
       <div class="info">Os bots escolhidos (entre as 30 maiores economias) perseguem um final histórico. Se um deles concluir antes de você, você perde.</div>
       <div class="row" style="margin-top:12px"><button id="ngGo" class="primary">Iniciar jogo</button><button data-mn="back">Cancelar</button></div></div>`;
@@ -2021,13 +2056,15 @@ const UI = (function(){
     $('#regSel').onchange = e => keep(() => { setupRegion = e.target.value; setupPlayers.forEach(p => p.goal = null); });
     $('#nPl').onchange = e => keep(() => { const n = +e.target.value; while (setupPlayers.length<n){ setupPlayers.push({cid:topIn(setupRegion,1,setupPlayers.map(q=>q.cid))[0], goal:null}); } setupPlayers.length = n; });
     ov.querySelectorAll('[data-pc]').forEach(s => s.onchange = () => keep(() => { setupPlayers[+s.dataset.pc].cid = s.value; setupPlayers[+s.dataset.pc].goal = null; }));
+    ov.querySelectorAll('[data-mod]').forEach(c => c.onchange = () => { const k = c.dataset.mod; setupMods = setupMods.filter(x => x !== k); if (c.checked) setupMods.push(k); });
     ov.querySelectorAll('[data-pg]').forEach(s => s.onchange = () => keep(() => { setupPlayers[+s.dataset.pg].goal = s.value; }));
   }
   function startFromSetup(){
     const nb = +$('#nBot').value;
     const cids = setupPlayers.map(p=>p.cid);
     if (new Set(cids).size !== cids.length){ toast('Cada jogador precisa de um país diferente.'); return; }
-    Game.newGame({humans:setupPlayers.map((p,i)=>({cid:p.cid, goal:p.goal, name:'Jogador '+(i+1)})), botGoals:Math.min(nb, Math.max(0, Game.regionIds(setupRegion).size - setupPlayers.length)), region:setupRegion});
+    if (G && G.turn >= 24 && !G._hist) recordHist(true);
+    Game.newGame({mods:setupMods.slice(), humans:setupPlayers.map((p,i)=>({cid:p.cid, goal:p.goal, name:'Jogador '+(i+1)})), botGoals:Math.min(nb, Math.max(0, Game.regionIds(setupRegion).size - setupPlayers.length)), region:setupRegion});
     G = Game.G; S.sel = G.actors[setupPlayers[0].cid].capP; S.tab='nacao'; S.auto=false; endMove();
     closeModal(); modalKind=null; renderModes(); fit(); fitRegion(); renderAll();
     focusOn(S.sel, G.region==='mundo' ? 3.2 : 2.4); startTutor();
@@ -2134,6 +2171,7 @@ const UI = (function(){
   buildPaths(); resize(); fit(); renderModes();
   requestAnimationFrame(frame);
   showMenu();
+  setTimeout(() => { const sp = document.getElementById('splash'); if (sp){ sp.classList.add('out'); setTimeout(() => sp.remove(), 700); } }, 900);
   window.UI = {S, renderAll, focusOn, startMove, showBuildScreen, showTroopsScreen};
   function enterOnline(idx){
     G = Game.G; G.cur = idx; S.tab = 'nacao'; S.auto = false; S.sel = Game.findPlayerActor(idx).capP; lastNews = null; endMove(); closeModal(); modalKind = null; document.body.classList.add('online');
