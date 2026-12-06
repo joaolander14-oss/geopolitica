@@ -1110,7 +1110,9 @@ const UI = (function(){
     const sh = Object.keys(a.short||{}); if (sh.length) alerts.push(['bad', `📦 Falta de ${sh.map(r => RESOURCES[r].ico+' '+RESOURCES[r].n).join(', ')}.`]);
     const ev = (G.events[a.id]||[]).length; if (ev) alerts.push(['gold', `📨 ${ev} decisão(ões) pendente(s).`]);
     if (a.calls.length) alerts.push(['gold', '🤝 Convocação de aliados aguardando resposta (aba Militar).']);
-    if (!a.rtarget) alerts.push(['gold', '🔬 Nenhuma pesquisa em andamento.']); if (!a.projq && a.treasury > inc*14) alerts.push(['muted', '🏛️ Caixa folgado: considere um projeto nacional.']);
+    if (G.coal && G.coal.on){ if (G.coal.target===a.id) alerts.push(['bad', `🌐 COALIZÃO MUNDIAL contra você: ${G.coal.members.length} nações (${G.coal.members.slice(0,4).map(x => Game.nm(x)).join(', ')}…) sancionam e podem atacar. Baixe a infâmia e faça aliados.`]); else if (G.coal.members.includes(a.id)) alerts.push(['gold', `🌐 Você integra a coalizão contra ${Game.nm(G.coal.target)}.`]); else alerts.push(['muted', `🌐 Coalizão mundial contra ${Game.nm(G.coal.target)} (${G.coal.members.length} membros).`]); }
+    else if (G.heg && G.heg.id===a.id && G.heg.share > .13) alerts.push(['gold', `👑 Você domina o cenário (${Math.round(G.heg.share*100)}% do peso mundial): acima de 16% o mundo forma uma coalizão contra você.`]);
+        if (!a.rtarget) alerts.push(['gold', '🔬 Nenhuma pesquisa em andamento.']); if (!a.projq && a.treasury > inc*14) alerts.push(['muted', '🏛️ Caixa folgado: considere um projeto nacional.']);
     const wars = Game.warsOf(a.id), pw = Game.power(a);
     const threats = Game.liveActors().filter(x => x.id!==a.id && !x.vassalOf).map(x => { const hostile = Game.atWar(a.id, x.id), near = a.prov.reduce((m,p) => Math.min(m, x.prov.reduce((mm,q) => Math.min(mm, Game.pdist(p,q)), 99)), 99);
       const lv = Game.intel(a.id, x.id); return {x, hostile, near, lv, ratio:(lv>=2 ? Game.power(x) : lv===1 ? fuzz(Game.power(x), x.id) : 0)/Math.max(1,pw), op:Game.opinion(x.id, a.id)}; })
@@ -1928,7 +1930,7 @@ const UI = (function(){
   }
 
   /* ---------- menu e setup ---------- */
-  const APP_VER = 'v4.22';
+  const APP_VER = 'v4.23';
   function showMenu(){
     modalKind = 'menu';
     const am = Store.meta(0), card = (k, ico, t, d, key, cls) => `<button class="mcard ${cls||''}" data-mn="${k}"><span class="mi">${ico}</span><span class="mt">${t}<kbd>${key}</kbd></span><small>${d}</small></button>`;
@@ -1979,6 +1981,7 @@ const UI = (function(){
     else if (k==='help'){ modalKind='menu'; modal(helpHtml()); }
     else if (k==='auto'){ Store.load(0).then(ok => { if (ok){ afterLoad(); toast('Autosave carregado.'); } else toast('Falha ao carregar o autosave.'); }); }
     else if (k==='about'){ modalKind='menu'; modal(`<h2>✨ Novidades — ${APP_VER}</h2><div class="small" style="line-height:1.6"><ul>
+      <li><b>Coalizão mundial</b> contra quem domina demais, e economia com freios: teto de crescimento, ciclos de recessão, dinheiro parado perde valor.</li>
       <li><b>Programas nacionais:</b> espacial, guerra cibernética, armas biológicas, vigilância em massa e energia nuclear civil.</li>
       <li><b>Pesquisa:</b> 12 eras, custo que cresce com o que você já sabe, bônus para quem está atrás, melhorias nas unidades, pactos e presentes de tecnologia.</li>
       <li><b>Diplomacia:</b> pacto de compartilhamento de inteligência e pedido de tecnologia a aliados.</li>

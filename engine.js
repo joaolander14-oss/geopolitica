@@ -635,6 +635,7 @@ const Game = (function(){
     if (atWar(a,b)) v -= 70;
     if (B.vassalOf===a) v += 15; if (A.vassalOf===b) v += 10;
     if (CM[A.cap].cont===CM[B.cap].cont) v += 3;
+    if (inCoal(a, b)) v -= 20;
     { const q = qualityIndex(B).sub; v += ((q.lib + q.seg)/2 - 50)*.06; }      // prestígio: liberdade e segurança do povo
     return v;
   }
@@ -693,9 +694,9 @@ const Game = (function(){
     const ws = warsOf(a.id);
     const gp = [['Regime ('+g.nome+')', g.eco*.72], ['Leis, líderes, políticas e prédios', m.eco], ['Investimento', a.bud.inv*.04], ['Acordos comerciais', Math.min(3, tradeN(a.id))*.0025],
       ['Tecnologia', .0011*(a.tech-1)], ['Sanções sofridas', -sanctionedBy(a.id)*.004], ['Corrupção', -corr*.02], ['Recuperação (países pobres)', (1-Math.min(1, gpc/60000))*.016],
-      ['Guerras', -ws.length*.006], ['Instabilidade', a.stab<30 ? -.01 : 0], ['Dívida pública', a.treasury < -(a.inc||0)*6 ? -.01 : 0],       ...FISC.growthParts(a), ['Escassez de recursos', -['aco','eletronicos','combustivel','energia'].reduce((x,r) => x + (a.short && a.short[r] ? .005*a.short[r] : 0), 0)], ['Bloqueio de estreitos', -(a.blk||0)]];
+      ['Maturidade (países ricos)', -.03*Math.pow(Math.min(1, gpc/55000), 2)], ['Ciclo econômico', Math.sin(2*Math.PI*G.turn/96 + cycOff(a.id))*.0085*(1 + Math.min(1, gpc/50000))], ['Guerras', -ws.length*.006], ['Instabilidade', a.stab<30 ? -.01 : 0], ['Dívida pública', a.treasury < -(a.inc||0)*6 ? -.01 : 0],       ...FISC.growthParts(a), ['Escassez de recursos', -['aco','eletronicos','combustivel','energia'].reduce((x,r) => x + (a.short && a.short[r] ? .005*a.short[r] : 0), 0)], ['Bloqueio de estreitos', -(a.blk||0)]];
     let growth = gp.reduce((x,p) => x + p[1], 0);
-    growth = clamp(growth, -.12, .11);
+    growth = clamp(growth, -.12, .11 - .06*Math.min(1, gpc/50000));
     const inc = gdp/12*a.tax*FISC.yieldF(a)*(1+m.inc)*(1-.5*corr)*(a.stab<30?.8:1);
     S = S || scan();
     const pts = S.pts[a.id]||0, upts = (S.upk && S.upk[a.id]) || pts;
@@ -1403,7 +1404,7 @@ const Game = (function(){
     for (const id of Object.keys(G.actors)){ const a = G.actors[id]; if (a && !a.out && a.human<0 && S.loc[id] && warsOf(id).length) MIL.ai(a, S); }
     G.wars.slice().forEach(w => { if (!w.pending) stepWar(w); });
     for (const id of Object.keys(G.actors)){ const a = G.actors[id]; if (a && !a.out) politicsStep(a); }
-    if (G.turn % 3 === 0) migrationStep();
+    if (G.turn % 3 === 0){ migrationStep(); coalitionStep(); }
     for (const k in G.op){ G.op[k] *= .975; if (Math.abs(G.op[k])<.5) delete G.op[k]; }
     G.tr = G.tr.filter(t => { if (t.exp && t.exp<=G.turn){ log(`O pacto entre ${nm(t.a)} e ${nm(t.b)} expirou.`, 'diplo',[t.a,t.b], true); return false; } return true; });
     G.offers = G.offers.filter(o => o.exp > G.turn);
@@ -1503,8 +1504,42 @@ const Game = (function(){
       P.pop -= m; P.gdp *= r; N.pop += m; N.gdp += P.gdp/r*f*.7; net[A] -= m; net[N.o] += m*.95; }
     for (const id in net){ const a = G.actors[id]; a.mig = Math.round(net[id]); if (Math.abs(net[id]) > 150000 && G.turn % 12 === 0) log(`🧳 ${net[id]>0 ? 'Imigrantes chegam a' : 'Êxodo de'} ${a.name}: ${net[id]>0?'+':'−'}${Math.round(Math.abs(net[id])/1000)} mil pessoas.`, 'politics', [id], true); }
   }
+  /* ---------- coalizão mundial: quem domina demais vira alvo de todos ---------- */
+  function coalitionStep(){
+    const live = Object.values(G.actors).filter(x => x && !x.out && !x.vassalOf), pw = {}; let tot = 0;
+    live.forEach(x => { pw[x.id] = power(x); tot += pw[x.id]; });
+    let top = null; live.forEach(x => { if (!top || pw[x.id] > pw[top.id]) top = x; });
+    if (!top) return;
+    G.avgGpc = live.reduce((s, x) => s + (x.c ? x.c.gpc : 0), 0)/Math.max(1, live.length);
+    const vass = Object.values(G.actors).filter(x => x.vassalOf === top.id).reduce((s, x) => s + power(x)*.5, 0);
+    const share = (pw[top.id] + vass)/Math.max(1, tot), land = top.prov.length;
+    const dom = share + Math.min(.08, top.infamy/600) + Math.min(.06, (land-30)/600);
+    G.heg = {id: top.id, share: dom};
+    let C = G.coal;
+    if (C && (G.actors[C.target] === undefined || dom < .115 || C.members.length < 2)){ if (C) log(`🌐 A coalizão contra ${nm(C.target)} se desfez.`, 'diplo', [C.target]); G.coal = C = null; }
+    if (!C && dom >= .16){ G.coal = C = {target: top.id, since: G.turn, members: []}; }
+    if (!C) return;
+    if (C.target !== top.id && dom >= .16) { G.coal = C = {target: top.id, since: G.turn, members: []}; }
+    const t = G.actors[C.target]; if (!t) return;
+    C.members = C.members.filter(id => G.actors[id] && !G.actors[id].out && !G.actors[id].vassalOf && !hasTr('alliance', id, C.target));
+    live.forEach(x => { if (x.id === C.target || C.members.includes(x.id) || x.human >= 0 || hasTr('alliance', x.id, C.target) || x.vassalOf) return;
+      const p = .12 + (opinion(x.id, C.target) < 0 ? .2 : 0) + (atWar(x.id, C.target) ? .5 : 0) + (pw[x.id] < pw[C.target]*.6 ? .1 : 0);
+      const near = x.prov.some(q => t.prov.some(r => pdist(q, r) < 14)) || (G.adjCache && false);
+      if (C.members.length < 12 && (pw[x.id] >= tot/live.length*1.4 || atWar(x.id, C.target) || near) && opinion(x.id, C.target) < 30 && rnd() < p) C.members.push(x.id); });
+    if (C.members.length >= 3 && !C.on){ C.on = 1; log(`🌐 COALIZÃO MUNDIAL: ${C.members.length} nações se unem contra ${t.name}, que domina demais.`, 'war', [C.target].concat(C.members.slice(0, 4)), false);
+      for (const m of C.members) if (!hasTr('nap', m, C.target) && G.actors[m].human < 0) sanction(m, C.target); }
+    if (C.on) C.members.forEach((m, i) => C.members.slice(i+1).forEach(n => { if (G.actors[m].human < 0 && G.actors[n].human < 0 && !hasTr('alliance', m, n) && !atWar(m, n) && rnd() < .15) addTreaty('nap', m, n, true); }));
+  }
+  const cycOff = id => { let h = 0; for (let i = 0; i < id.length; i++) h = (h*31 + id.charCodeAt(i)) % 997; return h/997*Math.PI*1.2; };
+  const inCoal = (id, tid) => { const C = G.coal; return !!(C && C.on && C.target === tid && C.members.includes(id)); };
   function politicsStep(a){
     if (a.cons === undefined) a.cons = 40;
+    { const lim = a.inc*18; if (a.treasury > lim && lim > 0) a.treasury -= (a.treasury - lim)*.01;      // dinheiro parado perde valor
+      if (G.avgGpc && a.c && a.c.gpc > G.avgGpc*2.2 && rnd() < .008 && !a.human_noev){
+        const k = pick(['fuga','especulacao','sancoes']);
+        if (k==='fuga'){ a.treasury -= a.inc*2; a.tm.push({k:'eco', v:-.012, left:6, why:'Fuga de capitais'}); log(`💸 Fuga de capitais em ${a.name}: investidores retiram dinheiro do país rico.`, 'econ', [a.id], a.human<0); }
+        else if (k==='especulacao'){ a.tm.push({k:'eco', v:-.02, left:8, why:'Bolha especulativa'}); a.stab -= 2; log(`📉 Bolha especulativa estoura em ${a.name}.`, 'econ', [a.id], a.human<0); }
+        else { a.treasury -= a.inc; a.tm.push({k:'eco', v:-.008, left:6, why:'Pressão por sanções'}); log(`🚫 Parceiros comerciais pressionam ${a.name} por sanções e tarifas.`, 'econ', [a.id], a.human<0); } } }
     if (a._gov !== a.gov){ if (a._gov !== undefined) a.cons = Math.min(a.cons, 20); a._gov = a.gov; }
     a.cons = clamp(a.cons + (a.stab-50)/300 + (a.appr-50)/500 - (warsOf(a.id).length > 1 ? .05 : 0), 0, 100);
     ['exec','defesa','econ','exterior','leg','jud'].forEach(r => { if (rnd() < .003) driftTrait(a, r); });
@@ -1743,14 +1778,15 @@ const Game = (function(){
   }
   function aiWar(a){
     if (a.vassalOf || a.cd.war>0) return;
-    const ws = warsOf(a.id), maxW = a.ambition>.75 ? 2 : 1;
+    const ws = warsOf(a.id), CO = G.coal && G.coal.on && G.coal.members.includes(a.id) ? G.coal : null, maxW = (a.ambition>.75 ? 2 : 1) + (CO ? 1 : 0);
     if (ws.length >= maxW || G.turn < 6) return;
-    if (rnd() > .0014 + a.ambition*.0045 + (a.goal ? .004 : 0)) return;
+    if (rnd() > .0014 + a.ambition*.0045 + (a.goal ? .004 : 0) + (CO ? .02 : 0)) return;
     const adj = getAdj()[a.id]; if (!adj) return;
     const cands = [], mine = power(a);
     const goalP = a.goal ? endingProgress(a.id) : null;
     const set = new Set(adj.land);
     if (a.ambition>.55 && a.prov.some(p => G.prov[p].g.some(g => g.o===a.id && g.t==='trn'))) adj.sea.forEach(x => set.add(x));
+    if (CO && !set.has(CO.target) && G.actors[CO.target]) set.add(CO.target);
     set.forEach(t => {
       const T = G.actors[t]; if (!T || t===a.id) return;
       if (canDeclare(a.id,t)) return;
@@ -1759,12 +1795,13 @@ const Game = (function(){
       let theirs = power(T)*1.18;
       alliesOf(t).forEach(x => { const X=G.actors[x]; if (X && !hasTr('alliance',a.id,x)) theirs += power(X)*.55; });
       for (const id in G.actors) if (G.actors[id].vassalOf===t) theirs += power(G.actors[id])*.5;
-      let mine2 = mine; alliesOf(a.id).forEach(x => { const X = G.actors[x]; if (X && opinion(x,a.id)>40) mine2 += power(X)*.3; });
+      let mine2 = mine; if (CO && t === CO.target) CO.members.forEach(x => { if (x !== a.id && G.actors[x]) mine2 += power(G.actors[x])*.45; });
+      alliesOf(a.id).forEach(x => { const X = G.actors[x]; if (X && opinion(x,a.id)>40) mine2 += power(X)*.3; });
       if (reach(a.id,t)==='sea') mine2 *= .6;
       const ratio = mine2/Math.max(.01,theirs);
       if ((T.mis.nuclear||0)>=3 && ratio < 6) return;
-      if (ratio < 2.1 - a.ambition*.45) return;
-      let wgt = ratio;
+      if (ratio < (CO && t === CO.target ? 1.15 : 2.1 - a.ambition*.45 - (G.heg && G.heg.id === t ? .35 : 0))) return;
+      let wgt = ratio*(CO && t === CO.target ? 3 : G.heg && G.heg.id === t ? 1.6 : 1);
       if (goalP && goalP.missing && goalP.missing.some(cc => T.prov.some(pid => PM[pid].c===cc))) wgt *= 2.8;
       if (opinion(a.id,t) < -30) wgt *= 1.4;
       if (casusBelli(a.id,t)) wgt *= 1.5;
@@ -1871,7 +1908,7 @@ const Game = (function(){
     fmt, fmtPop, clamp, nm, opinion, baseOp, mods, recalc, recalcAll, power, actorGdp, worldTotals, ctlProvs, ctlCountries, endingProgress, endingsFor, endingDef, checkEndings, randomGoalFor,
     diploEval, proposeTreaty, breakTreaty, sanction, liftSanction, sendAid, makeVassal, hasTr, alliesOf, atWar, warsOf, getAdj, reach,
     casusBelli, canDeclare, declareWar, answerCall, manualPeace, applyTerms, spyOp, SPY, nukeStrike, coupRisk,
-    PROGRAMS, progErr, startProgram, cyberAttack, bioStrike, askTech, researchPact, shareTech, rpParts, worldTech, intel, techCostFor, techCount, techOK, qualityIndex, riskMult, peopleQ, setResearch, rpGain, techErr, takeLoan, upgradeUnits, upgradeUnitCost, mergeStacks, rush, setSpec, setAutoRef, startProject, lawChance, setLaw, changeGov, doAction, setBudget, fiscalPreset, setGoal, setAuto, loadState, applyPatch, ensurePool, appoint, swapRoles, refreshPool, fitScore, roleFx, ROLE_FIT, leaderName, titleOf, genLeader, eventInfo, resolveEvent, resolveTerms, pendingFor, acceptOffer, declineOffer,
+    PROGRAMS, progErr, startProgram, cyberAttack, bioStrike, askTech, researchPact, shareTech, rpParts, worldTech, intel, techCostFor, techCount, techOK, qualityIndex, riskMult, peopleQ, inCoal, setResearch, rpGain, techErr, takeLoan, upgradeUnits, upgradeUnitCost, mergeStacks, rush, setSpec, setAutoRef, startProject, lawChance, setLaw, changeGov, doAction, setBudget, fiscalPreset, setGoal, setAuto, loadState, applyPatch, ensurePool, appoint, swapRoles, refreshPool, fitScore, roleFx, ROLE_FIT, leaderName, titleOf, genLeader, eventInfo, resolveEvent, resolveTerms, pendingFor, acceptOffer, declineOffer,
     curActor, findPlayerActor, annex, secede, colorOf, log, tradeN, sanctionedBy, addOp, rnd,
     blv, canUpgrade, upgradeCost, upgradeBuilding, prospect, remFor, slotsOf, pmult, buildCost, canBuild, buildBuilding, demolish, trainCost, canTrain, trainUnit, disband, massBuild, planMove, moveTargets, moveUnits, gCount, isHostile, isFriendly, pdist, scan, transferProv, ppNow,
     unitAvail, unlockUnit, unlockCost, misAvail, misCost, canMakeMissile, makeMissile, unlockMissile, docCost, matFor,
