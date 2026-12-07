@@ -1962,7 +1962,7 @@ const UI = (function(){
   }
 
   /* ---------- menu e setup ---------- */
-  const APP_VER = 'v4.26';
+  const APP_VER = 'v4.27';
   function showMenu(){
     modalKind = 'menu';
     const am = Store.meta(0), card = (k, ico, t, d, key, cls) => `<button class="mcard ${cls||''}" data-mn="${k}"><span class="mi">${ico}</span><span class="mt">${t}<kbd>${key}</kbd></span><small>${d}</small></button>`;
@@ -2014,6 +2014,7 @@ const UI = (function(){
     else if (k==='help'){ modalKind='menu'; modal(helpHtml()); }
     else if (k==='auto'){ Store.load(0).then(ok => { if (ok){ afterLoad(); toast('Autosave carregado.'); } else toast('Falha ao carregar o autosave.'); }); }
     else if (k==='about'){ modalKind='menu'; modal(`<h2>✨ Novidades — ${APP_VER}</h2><div class="small" style="line-height:1.6"><ul>
+      <li><b>Emojis restantes viraram ícones</b>: construções civis, 260 emojis ao todo (só as setas ➜ ⬅ ⬆ ficam como texto).</li>
       <li><b>Ícones em todos os eventos</b>: 94 eventos agora têm ícone próprio (game-icons.net) com cor por tema, e os emojis mais comuns viram ícones SVG automaticamente na interface.</li>
       <li><b>Construções civis</b> (hospital, escola, parque, centro cultural, moradia) que sobem a nota de qualidade, mod <b>Arsenal limitado</b> e <b>cargo flutuante</b> (interino × fortalecido).</li>
       <li><b>Modificadores de partida</b>, nêmesis dedicada, fase de mobilização antes das guerras, estações do ano, relevo, capitais no mapa, retratos de líderes e histórico de partidas.</li>
