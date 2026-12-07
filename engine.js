@@ -1289,6 +1289,7 @@ const Game = (function(){
     if (d.coast && !isCoast(pid)) return 'Só em província costeira.';
     if (BMAT[t] && !ECO.has(a, BMAT[t])) return 'Faltam materiais: '+ECO.missing(a, BMAT[t]);
     if (d.lim){ let c = 0; a.prov.forEach(p => { if (G.prov[p].b.includes(t)) c++; if (G.prov[p].cq && G.prov[p].cq.t===t) c++; }); if (c >= d.lim) return `Limite de ${d.lim} por nação.`; }
+    if (d.needInd && !P.b.some(x => ['usina','refinaria','fabrica'].includes(x) || (BUILDINGS[x] && BUILDINGS[x].cat==='ind'))) return 'Exige uma fábrica, usina ou refinaria nesta província.';
     if (t==='silo' && !techOK(a,5,'mil')) return techMsg(5,'mil');
     if (d.techreq && !techOK(a, d.techreq, catTrk(d.cat))) return techMsg(d.techreq, catTrk(d.cat));
     return null;
@@ -1524,7 +1525,7 @@ const Game = (function(){
   function qualityCalc(a){
     const c = a.c || recalc(a), cl = (v) => Math.max(0, Math.min(100, v)), gov = GOVS[a.gov], wars = warsOf(a.id).length, e = k => FISC.e(a, k);
     const seg = cl(40 + a.stab*.4 - wars*9 + e('seguranca')*12 + (a.bs.cnt.policia||0)*2);
-    const sau = cl(45 + e('saude')*25 + Math.min(30, c.gpc/1800) + (a.short.alimentos ? -15 : 0) + (a.bs.qsau||0));
+    const sau = cl(45 + e('saude')*25 + Math.min(30, c.gpc/1800) + (a.short.alimentos ? -15*((a.bs.cnt.saneamento||0) > 0 ? .5 : 1) : 0) + (a.bs.qsau||0));
     const edu = cl(18 + a.tech*6 + e('educacao')*16 + (a.laws.escola_publica ? 6 : 0) + (a.bs.qedu||0));
     const eco = cl((Math.log10(Math.max(300, c.gpc)) - 2.5)/2.1*80 + c.growth*400 - (a.infl > .1 ? 10 : 0) + (a.treasury < 0 ? -8 : 0));
     const lib = cl(gov.lib*75 + 12 + (a.laws.imprensa_livre ? 10 : 0) - (a.laws.censura ? 25 : 0) - (a.laws.lei_marcial ? 15 : 0) + (a.bs.qlib||0));
@@ -1677,14 +1678,14 @@ const Game = (function(){
       ch:[{t:'Aplicar no exército', d:'+0,25 tecnologia.', f:a=>{a.tech=Math.min(10,a.tech+.25); return 'Armas melhoradas.';}},
           {t:'Aplicar na indústria', d:'+0,8% crescimento por 3 anos.', f:a=>{a.tm.push({k:'eco',v:.008,left:36,why:'Inovação'}); return 'A indústria avança.';}}]},
     {id:'desastre', w:1.5, cond:a=>true, title:'Desastre natural', text:a=>`Um desastre devastou regiões de ${capName(a)}.`,
-      ch:[{t:'Reconstruir com recursos próprios', d:'Custa 2 meses de receita.', f:a=>{a.treasury-=a.inc*2; return 'Reconstrução em andamento.';}},
-          {t:'Apelar por ajuda internacional', d:'−4 estabilidade, mas ganha 1 mês de receita.', f:a=>{a.stab-=4; a.treasury+=a.inc; return 'Ajuda chegou lentamente.';}}]},
+      ch:[{t:'Reconstruir com recursos próprios', d:'Custa 2 meses de receita (1 com Defesa Civil).', f:a=>{a.treasury-=a.inc*((a.bs.cnt.defesacivil||0)>0 ? 1 : 2); return 'Reconstrução em andamento.';}},
+          {t:'Apelar por ajuda internacional', d:'−4 estabilidade (−2 com Defesa Civil), mas ganha 1 mês de receita.', f:a=>{a.stab-=((a.bs.cnt.defesacivil||0)>0 ? 2 : 4); a.treasury+=a.inc; return 'Ajuda chegou lentamente.';}}]},
     {id:'ameaca_golpe', w:2.5, cond:a=>a.stab<45 && a.gov!=='democracia', title:'Conspiração militar', text:a=>`Oficiais descontentes conspiram contra ${leaderName(a,'exec')}.`,
       ch:[{t:'Expurgar os conspiradores', d:'−8% do exército, +6 estabilidade.', f:a=>{scaleArmy(a,.92); a.stab+=6; a.leaders.defesa=genLeader(a,'defesa'); a.leaders.defesa.loyal=ri(65,95); return 'Expurgo concluído.';}},
           {t:'Comprar a lealdade dos generais', d:'Custa 2,5 meses de receita; lealdade militar sobe.', f:a=>{a.treasury-=a.inc*2.5; a.leaders.defesa.loyal=Math.min(100,a.leaders.defesa.loyal+25); return 'Os generais foram comprados.';}},
           {t:'Nada fazer', d:'Risco de golpe.', f:a=>{ if(rnd()<.4){ coup(a.id); return 'O golpe aconteceu!'; } return 'A conspiração se dissipou.'; }}]},
     {id:'refugiados', w:1, cond:a=>G.wars.some(w=>{ const adj=getAdj()[a.id]; return adj && (w.att.concat(w.def)).some(x=>adj.land.has(x)); }), title:'Onda de refugiados', text:a=>'Milhares fogem da guerra vizinha rumo à fronteira.',
-      ch:[{t:'Acolher', d:'+1,5% pop. e custa 1 mês de receita; −3 estab.', f:a=>{a.treasury-=a.inc; a.prov.forEach(p=>G.prov[p].pop*=1.015); a.stab-=3; return 'Refugiados acolhidos.';}},
+      ch:[{t:'Acolher', d:'+1,5% pop. e custa 1 mês de receita; −3 estab. (−1 com Centro de acolhimento).', f:a=>{a.treasury-=a.inc; a.prov.forEach(p=>G.prov[p].pop*=1.015); a.stab-=((a.bs.cnt.acolhimento||0)>0 ? 1 : 3); return 'Refugiados acolhidos.';}},
           {t:'Fechar fronteiras', d:'+2 infâmia, +2 estabilidade.', f:a=>{a.infamy+=2; a.stab+=2; return 'Fronteiras fechadas.';}}]},
     {id:'vazamento', w:1, cond:a=>a.infamy>10, title:'Vazamento diplomático', text:a=>'Documentos secretos vazaram, expondo manobras do governo.',
       ch:[{t:'Negar tudo', d:'−1 infâmia mas −3 de aprovação.', f:a=>{a.infamy=Math.max(0,a.infamy-1); a.appr-=3; return 'Negado.';}},

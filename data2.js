@@ -184,11 +184,19 @@ const BUILDINGS = {
   embaixada:{n:'Complexo diplomático', ico:'🤝', cat:'gov', cost:4,  time:4, fx:{dip:.04}, lim:3, d:'+4% diplomacia.'},
   receita:  {n:'Receita federal',    ico:'🧾', cat:'gov', cost:4,   time:4, fx:{inc:.02}, lim:3, d:'+2% de arrecadação.'},
   propaganda:{n:'Ministério da propaganda', ico:'📢', cat:'gov', cost:3, time:3, fx:{appr:2, stab:.5}, lim:2, d:'+2 aprovação, +0,5 estabilidade.'},
-  hospital: {n:'Hospital',               ico:'🏥', cat:'civ', cost:5, time:5, fx:{qsau:2.2, stab:.15}, lim:8, d:'Sobe a nota de saúde do país (+2,2 por hospital, com retorno decrescente).'},
+  hospital: {n:'Hospital',               ico:'🏥', cat:'civ', cost:5, time:5, fx:{qsau:2.2, stab:.15}, lim:8, techreq:2, d:'Sobe a nota de saúde do país (+2,2 por hospital, com retorno decrescente).'},
   escola:   {n:'Escola e universidade pública', ico:'🏫', cat:'civ', cost:4, time:4, fx:{qedu:1.8, tech:.02}, lim:8, d:'Sobe a nota de educação (+1,8) e um pouco a pesquisa.'},
   parque:   {n:'Parque e praça',         ico:'🌳', cat:'civ', cost:3, time:3, fx:{qamb:1.6, stab:.2}, lim:8, d:'Sobe a nota de meio ambiente (+1,6) e a estabilidade.'},
   cultura:  {n:'Centro cultural',        ico:'🎭', cat:'civ', cost:4, time:4, fx:{qlib:1.3, appr:.25}, lim:6, d:'Sobe a nota de liberdade (+1,3) e a aprovação do governo.'},
   moradia:  {n:'Moradia popular',        ico:'🏘️', cat:'civ', cost:4, time:4, fx:{pop:.0008, stab:.3}, lim:8, d:'Aumenta o crescimento da população e a estabilidade.'},
+  postosaude:{n:'Posto de saúde rural', ico:'⚕️', cat:'civ', cost:1.5, time:2, fx:{qsau:1.0}, lim:10, d:'Versão barata do hospital: +1,0 na nota de saúde, sem exigir tecnologia.'},
+  saneamento:{n:'Saneamento básico',    ico:'🚰', cat:'civ', cost:2, time:3, fx:{qsau:1.4}, lim:6, d:'+1,4 na saúde e, com ao menos um, a escassez de alimentos pesa só metade na nota de saúde.'},
+  defesacivil:{n:'Defesa Civil e bombeiros', ico:'🚒', cat:'civ', cost:3, time:3, fx:{stab:.2}, lim:3, d:'Seguro contra desastre: reconstruir custa 1 mês de receita (em vez de 2) e pedir ajuda custa −2 de estabilidade (em vez de −4).'},
+  acolhimento:{n:'Centro de acolhimento a refugiados', ico:'⛺', cat:'civ', cost:3, time:3, fx:{stab:.1}, lim:2, d:'Acolher refugiados custa só −1 de estabilidade (em vez de −3).'},
+  creche:   {n:'Creche e assistência à família', ico:'🧸', cat:'civ', cost:3, time:3, fx:{qedu:.8, pop:.0005}, lim:8, d:'+0,8 na educação e mais crescimento populacional. Mais barata que a escola.'},
+  reciclagem:{n:'Usina de reciclagem',  ico:'♻️', cat:'civ', cost:4, time:4, fx:{qamb:1.8}, lim:6, needInd:1, d:'+1,8 no meio ambiente. Só em província que já tenha fábrica, usina ou refinaria (limpa a poluição).'},
+  biblioteca:{n:'Biblioteca pública',   ico:'📚', cat:'civ', cost:2, time:3, fx:{qlib:.6, qedu:.5}, lim:8, d:'Barata: +0,6 em liberdade e +0,5 em educação.'},
+  transporte:{n:'Transporte público urbano', ico:'🚇', cat:'civ', cost:5, time:5, fx:{qamb:.8, gdp:.015}, lim:6, techreq:2, d:'+0,8 no meio ambiente e +1,5% do PIB da província: economia e ambiente juntos.'},
   bolsa:    {n:'Bolsa de mercadorias', ico:'📈', cat:'gov', cost:6, time:5, fx:{trade:.05}, lim:1, d:'+5% nos preços de venda e −5% nos de compra.'}
 };
 const BUILD_ORDER = Object.keys(BUILDINGS);
