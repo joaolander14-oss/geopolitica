@@ -184,10 +184,15 @@ const BUILDINGS = {
   embaixada:{n:'Complexo diplomático', ico:'🤝', cat:'gov', cost:4,  time:4, fx:{dip:.04}, lim:3, d:'+4% diplomacia.'},
   receita:  {n:'Receita federal',    ico:'🧾', cat:'gov', cost:4,   time:4, fx:{inc:.02}, lim:3, d:'+2% de arrecadação.'},
   propaganda:{n:'Ministério da propaganda', ico:'📢', cat:'gov', cost:3, time:3, fx:{appr:2, stab:.5}, lim:2, d:'+2 aprovação, +0,5 estabilidade.'},
+  hospital: {n:'Hospital',               ico:'🏥', cat:'civ', cost:5, time:5, fx:{qsau:2.2, stab:.15}, lim:8, d:'Sobe a nota de saúde do país (+2,2 por hospital, com retorno decrescente).'},
+  escola:   {n:'Escola e universidade pública', ico:'🏫', cat:'civ', cost:4, time:4, fx:{qedu:1.8, tech:.02}, lim:8, d:'Sobe a nota de educação (+1,8) e um pouco a pesquisa.'},
+  parque:   {n:'Parque e praça',         ico:'🌳', cat:'civ', cost:3, time:3, fx:{qamb:1.6, stab:.2}, lim:8, d:'Sobe a nota de meio ambiente (+1,6) e a estabilidade.'},
+  cultura:  {n:'Centro cultural',        ico:'🎭', cat:'civ', cost:4, time:4, fx:{qlib:1.3, appr:.25}, lim:6, d:'Sobe a nota de liberdade (+1,3) e a aprovação do governo.'},
+  moradia:  {n:'Moradia popular',        ico:'🏘️', cat:'civ', cost:4, time:4, fx:{pop:.0008, stab:.3}, lim:8, d:'Aumenta o crescimento da população e a estabilidade.'},
   bolsa:    {n:'Bolsa de mercadorias', ico:'📈', cat:'gov', cost:6, time:5, fx:{trade:.05}, lim:1, d:'+5% nos preços de venda e −5% nos de compra.'}
 };
 const BUILD_ORDER = Object.keys(BUILDINGS);
-const BCAT = {eco:'💰 Economia', ind:'🏭 Indústria', mil:'🪖 Militar', gov:'🏛️ Governo'};
+const BCAT = {eco:'💰 Economia', ind:'🏭 Indústria', mil:'🪖 Militar', gov:'🏛️ Governo', civ:'🏥 Civis'};
 /* materiais exigidos por construções */
 const BUP = {fabrica:{aco:.3,energia:.5}, siderurgica:{energia:.6}, refinaria:{energia:.4}, eletronica:{energia:.8}, pecasf:{energia:.4}, bensconsumo:{energia:.3}, semicond:{energia:1.2}, metalurgica:{energia:.7}, joalheria:{energia:.2}, fertilizantes:{energia:.3}, fabmissil:{energia:.5,aco:.2}, mina:{energia:.2}, petroleo:{energia:.2}};
 const BMAT = {siderurgica:{aco:2}, eletronica:{aco:2}, pecasf:{aco:2}, silo:{aco:6,eletronicos:4}, fabmissil:{aco:4,eletronicos:3}, blindados:{aco:3}, baseNaval:{aco:3}, basearea:{aco:2}, antiaerea:{aco:2,eletronicos:2}, radar:{eletronicos:2}, bateria:{aco:3}};

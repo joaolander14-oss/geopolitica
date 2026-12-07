@@ -81,7 +81,7 @@ const Game = (function(){
   }
   function titleOf(a, role){
     const l = a.leaders[role]; const fem = l.fem ? 1 : 0;
-    if (role==='exec') return GOV_TITLES[a.gov].exec[fem];
+    if (role==='exec') return GOV_TITLES[a.gov].exec[fem] + (a.cargo==='interino' ? (fem ? ' Interina' : ' Interino') : a.cargo==='forte' ? ' (fortalecido)' : '');
     if (role==='leg') return GOV_TITLES[a.gov].leg;
     if (role==='jud') return GOV_TITLES[a.gov].jud;
     return ROLES[role].title[fem];
@@ -243,11 +243,14 @@ const Game = (function(){
     fogo:{n:'Mundo em chamas', ico:'🔥', d:'Quatro guerras regionais já no início e uma IA mais agressiva.'},
     tecnorace:{n:'Corrida tecnológica', ico:'🧪', d:'A pesquisa de todos é 60% mais rápida.'},
     embaralhado:{n:'Fronteiras embaralhadas', ico:'🧩', d:'Cerca de 6% das províncias começam sob o dono vizinho.'},
+    arsenal:{n:'Arsenal limitado', ico:'🎲', d:'Cada nação começa com acesso a um conjunto sorteado de tropas (o kit básico continua garantido; raras e exclusivas seguem suas próprias regras).'},
     fragil:{n:'Economia frágil', ico:'📉', d:'Todos começam com −1,2% de crescimento por 4 anos.'}
   };
   const hasMod = k => !!(G && G.mods && G.mods.includes(k));
   function applyMods(){
     if (hasMod('escassez')) for (const pid in G.prov){ const P = G.prov[pid]; if (P.rem) P.rem *= .5; if (P.rem0) P.rem0 *= .5; }
+    if (hasMod('arsenal')){ const pool = LANDT.concat(AIRT, SHIPT), kit = ['gen','mil','inf','tnk','art', AIRT[0], SHIPT[0]].filter(Boolean);
+      for (const id in G.actors){ const A = G.actors[id]; if (!A || A.out) continue; A.arsenal = {}; pool.forEach(t => { const U = UNITS[t]; if (U.rare || U.only || kit.includes(t) || rnd() < .55) A.arsenal[t] = 1; }); kit.forEach(t => A.arsenal[t] = 1); } }
     if (hasMod('fragil')) for (const id in G.actors) G.actors[id].tm.push({k:'eco', v:-.012, left:48, why:'Economia frágil'});
     if (hasMod('embaralhado')){ const ids = Object.keys(G.prov); let n = Math.round(ids.length*.06);
       for (let tries = 0; n > 0 && tries < 4000; tries++){ const pid = pick(ids), P = G.prov[pid], A = G.actors[P.o]; if (!A || A.capP === pid || !PM[pid]) continue;
@@ -708,7 +711,8 @@ const Game = (function(){
     const W = {exec:1, defesa:.5, econ:.5, exterior:.5, leg:.3, jud:.3};
     for (const r in a.leaders) a.leaders[r].traits.forEach(t => add(TRAITS[t].fx, W[r]));
     a.tm.forEach(t => { m[t.k] += t.v; });
-    const b = a.bs; if (b){ m.inc += b.inc; m.tech += b.tech; m.est += b.stab; m.corr += b.corr; m.eco += b.grow; m.dip += b.dip; }
+    if (a.cargo === 'forte'){ m.dip += .06; m.inc += .01; } else if (a.cargo === 'interino'){ m.dip -= .06; m.inc -= .01; }
+    const b = a.bs; if (b){ m.inc += b.inc; m.tech += b.tech; m.est += b.stab; m.corr += b.corr; m.eco += b.grow; m.dip += b.dip; m.pop += b.pop||0; }
     if (typeof POL!=='undefined') POL.addMods(a, m);
     FISC.addMods(a, m);
     if (a.proj) for (const w in a.proj) if (WONDERS[w]) add(WONDERS[w].fx, 1);
@@ -862,7 +866,7 @@ const Game = (function(){
     if (A.out || B.out){ r.why.push('Fora do cenário deste mapa.'); return r; }
     if (atWar(from,to)){ r.why.push('Estão em guerra.'); return r; }
     const op = opinion(to, from);
-    let need, s = op + (GOVS[B.gov].dip-1)*20 + (A.bs?A.bs.dip*60:0);
+    let need, s = op + (GOVS[B.gov].dip-1)*20 + (A.bs?A.bs.dip*60:0) + (A.cargo==='interino' ? -8 : A.cargo==='forte' ? 6 : 0);
     if (type==='alliance'){
       need = 38 + B.traitor*4;
       if (hasTr('alliance',from,to)){ r.why.push('Já são aliados.'); return r; }
@@ -998,6 +1002,7 @@ const Game = (function(){
     const err = canDeclare(a,t); if (err) return {ok:false, msg:err};
     const A=G.actors[a], T=G.actors[t];
     const cb = casusBelli(a,t); let msg = '';
+    if (A.cargo === 'interino' && A.human >= 0){ A.stab -= 4; msg += '🏛️ Governo interino: a declaração de guerra abala a estabilidade (−4). '; }
     if (hasTr('alliance',a,t)){ breakTreaty(a,t,'alliance',true); A.infamy += 20; A.traitor += 1.5; addOp(t,a,-60); for (const id in G.actors) if (id!==a&&id!==t) addOp(id,a,-14); msg='🗡️ TRAIÇÃO! '; log(`🗡️ TRAIÇÃO: ${A.name} atacou seu próprio aliado ${T.name}!`, 'betray', [a,t]); }
     else if (hasTr('nap',a,t)){ breakTreaty(a,t,'nap',true); A.infamy += 12; A.traitor += 1; addOp(t,a,-45); for (const id in G.actors) if (id!==a&&id!==t) addOp(id,a,-9); msg='🗡️ Pacto quebrado! '; log(`🗡️ ${A.name} quebrou o pacto de não-agressão e atacou ${T.name}!`, 'betray', [a,t]); }
     else if (hasTr('trade',a,t)) breakTreaty(a,t,'trade',true);
@@ -1332,6 +1337,7 @@ const Game = (function(){
     const U = UNITS[t];
     if (U.only && !U.only.includes(a.cap) && !a.unl[t]) return 'Exclusiva de '+U.only.map(c=>CM[c]?CM[c].name:c).join(', ')+'.';
     if (U.rare && !a.unl[t]) return 'Rara: desbloqueie (tela de desbloqueios) ou encontre ao capturar províncias.';
+    if (a.arsenal && !a.arsenal[t] && !a.unl[t] && !U.rare && !U.only && (U.dom==='L' || U.dom==='A' || U.dom==='S') && !a.arsenal.__ok) return 'Fora do arsenal sorteado nesta partida (modificador Arsenal limitado).';
     if (!techOK(a, U.tech, 'mil')) return techMsg(U.tech,'mil');
     return null;
   }
@@ -1518,11 +1524,11 @@ const Game = (function(){
   function qualityCalc(a){
     const c = a.c || recalc(a), cl = (v) => Math.max(0, Math.min(100, v)), gov = GOVS[a.gov], wars = warsOf(a.id).length, e = k => FISC.e(a, k);
     const seg = cl(40 + a.stab*.4 - wars*9 + e('seguranca')*12 + (a.bs.cnt.policia||0)*2);
-    const sau = cl(45 + e('saude')*25 + Math.min(30, c.gpc/1800) + (a.short.alimentos ? -15 : 0));
-    const edu = cl(18 + a.tech*6 + e('educacao')*16 + (a.laws.escola_publica ? 6 : 0));
+    const sau = cl(45 + e('saude')*25 + Math.min(30, c.gpc/1800) + (a.short.alimentos ? -15 : 0) + (a.bs.qsau||0));
+    const edu = cl(18 + a.tech*6 + e('educacao')*16 + (a.laws.escola_publica ? 6 : 0) + (a.bs.qedu||0));
     const eco = cl((Math.log10(Math.max(300, c.gpc)) - 2.5)/2.1*80 + c.growth*400 - (a.infl > .1 ? 10 : 0) + (a.treasury < 0 ? -8 : 0));
-    const lib = cl(gov.lib*75 + 12 + (a.laws.imprensa_livre ? 10 : 0) - (a.laws.censura ? 25 : 0) - (a.laws.lei_marcial ? 15 : 0));
-    const amb = cl(62 + e('ambiente')*22 - wars*4 - Math.min(25, c.gpc/3500) - ((a.bs.cnt.usina||0)+(a.bs.cnt.refinaria||0))*1.5);
+    const lib = cl(gov.lib*75 + 12 + (a.laws.imprensa_livre ? 10 : 0) - (a.laws.censura ? 25 : 0) - (a.laws.lei_marcial ? 15 : 0) + (a.bs.qlib||0));
+    const amb = cl(62 + e('ambiente')*22 - wars*4 - Math.min(25, c.gpc/3500) - ((a.bs.cnt.usina||0)+(a.bs.cnt.refinaria||0))*1.5 + (a.bs.qamb||0));
     const sub = {seg, sau, edu, eco, lib, amb};
     return {sub, total:(seg*1.1 + sau + edu + eco*1.2 + lib*.9 + amb*.8)/6};
   }
@@ -1573,8 +1579,26 @@ const Game = (function(){
   }
   const cycOff = id => { let h = 0; for (let i = 0; i < id.length; i++) h = (h*31 + id.charCodeAt(i)) % 997; return h/997*Math.PI*1.2; };
   const inCoal = (id, tid) => { const C = G.coal; return !!(C && C.on && C.target === tid && C.members.includes(id)); };
+  /* cargo flutuante: governo fraco fica interino (mãos atadas); governo popular e estável é fortalecido */
+  function cargoStep(a){
+    a.cargo = a.cargo || 'pleno'; a.lowA = a.lowA || 0; a.hiA = a.hiA || 0; a.okA = a.okA || 0;
+    a.lowA = a.appr < 25 ? a.lowA + 1 : Math.max(0, a.lowA - 1); a.hiA = a.appr > 75 && a.stab > 55 ? a.hiA + 1 : 0; a.okA = a.appr >= 40 && a.stab >= 45 ? a.okA + 1 : 0;
+    const near = coupRisk(a) >= 3, ex = leaderName(a, 'exec');
+    if (a.cargo !== 'interino' && (a.lowA >= 4 || near)){
+      a.cargo = 'interino'; a.okA = 0; a.stab -= 2;
+      log(`📉 Crise de legitimidade em ${a.name}: ${leaderName(a, 'exec')} passa a governar de forma interina (aprovação ${Math.round(a.appr)}%). Declarações de guerra custam estabilidade e a diplomacia fica mais difícil.`, 'politics', [a.id], a.human<0);
+      if (a.human >= 0) { G.events[a.id] = G.events[a.id] || []; }
+    } else if (a.cargo === 'interino' && a.okA >= 3){
+      a.cargo = 'pleno'; log(`🏛️ ${a.name}: o governo recupera a legitimidade e volta ao cargo pleno.`, 'politics', [a.id], a.human<0);
+    } else if (a.cargo === 'pleno' && a.hiA >= 12){
+      a.cargo = 'forte'; a.appr = Math.min(100, a.appr + 2); log(`🌟 ${a.name}: governo fortalecido pela popularidade sustentada (+diplomacia, +arrecadação).`, 'politics', [a.id], a.human<0);
+    } else if (a.cargo === 'forte' && (a.appr < 60 || a.stab < 45)){
+      a.cargo = 'pleno'; log(`🏛️ ${a.name} perdeu o status de governo fortalecido.`, 'politics', [a.id], a.human<0);
+    }
+  }
   function politicsStep(a){
     if (a.cons === undefined) a.cons = 40;
+    cargoStep(a);
     { const lim = a.inc*18; if (a.treasury > lim && lim > 0) a.treasury -= (a.treasury - lim)*.01;      // dinheiro parado perde valor
       if (G.avgGpc && a.c && a.c.gpc > G.avgGpc*2.2 && rnd() < .008 && !a.human_noev){
         const k = pick(['fuga','especulacao','sancoes']);
@@ -1769,6 +1793,7 @@ const Game = (function(){
       const gv = ['palacio','parlamento','tribunal','policia','inteligencia','embaixada','receita','propaganda'].filter(x => !canBuild(a.id,pid,x));
       if (gv.length) t = pick(gv);
     }
+    if (!t && rnd() < .14){ const q = qualityIndex(a).sub, k = q.sau <= q.edu && q.sau <= q.amb ? 'hospital' : q.edu <= q.amb ? 'escola' : 'parque'; if (!canBuild(a.id,pid,k)) t = k; else if (!canBuild(a.id,pid,'moradia') && rnd() < .3) t = 'moradia'; }
     if (!t && rnd() < .3){ const need = ECO.neededIndustry(a); if (need && !canBuild(a.id,pid,need)) t = need; }
     if (!t){ const opts = BUILD_ORDER.filter(x => BUILDINGS[x].cat==='eco' && !canBuild(a.id,pid,x)); if (opts.length){ const w = []; opts.forEach(x => { const d = BUILDINGS[x]; const n = 1 + Math.round((d.fx.gdp||0)*10) + (d.res?3:0); for (let i=0;i<n;i++) w.push(x); }); t = pick(w); } }
     if (!t || canBuild(a.id,pid,t)) return;

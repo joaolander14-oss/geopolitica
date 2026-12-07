@@ -1141,7 +1141,8 @@ const UI = (function(){
     if (a.calls.length) alerts.push(['gold', '🤝 Convocação de aliados aguardando resposta (aba Militar).']);
     if (G.coal && G.coal.on){ if (G.coal.target===a.id) alerts.push(['bad', `🌐 COALIZÃO MUNDIAL contra você: ${G.coal.members.length} nações (${G.coal.members.slice(0,4).map(x => Game.nm(x)).join(', ')}…) sancionam e podem atacar. Baixe a infâmia e faça aliados.`]); else if (G.coal.members.includes(a.id)) alerts.push(['gold', `🌐 Você integra a coalizão contra ${Game.nm(G.coal.target)}.`]); else alerts.push(['muted', `🌐 Coalizão mundial contra ${Game.nm(G.coal.target)} (${G.coal.members.length} membros).`]); }
     else if (G.heg && G.heg.id===a.id && G.heg.share > .13) alerts.push(['gold', `👑 Você domina o cenário (${Math.round(G.heg.share*100)}% do peso mundial): acima de 16% o mundo forma uma coalizão contra você.`]);
-        { const nem = G.nem && G.nem[a.id]; if (nem && G.actors[nem]) alerts.push(['gold', `🎯 Sua nêmesis: ${G.actors[nem].name} — ${Game.atWar(a.id, nem) ? 'em guerra com você' : 'vigia e espiona você'}.`]);
+        if (a.cargo === 'interino') alerts.push(['bad', '📉 Governo interino: guerras abalam a estabilidade e a diplomacia ficou mais difícil. Suba a aprovação (acima de 40) e a estabilidade para recuperar o cargo pleno.']); else if (a.cargo === 'forte') alerts.push(['gold', '🌟 Governo fortalecido: bônus de diplomacia e arrecadação enquanto a aprovação ficar alta.']);
+    { const nem = G.nem && G.nem[a.id]; if (nem && G.actors[nem]) alerts.push(['gold', `🎯 Sua nêmesis: ${G.actors[nem].name} — ${Game.atWar(a.id, nem) ? 'em guerra com você' : 'vigia e espiona você'}.`]);
       Object.values(G.actors).filter(x => x.prep && x.prep.t===a.id).forEach(x => alerts.push(['bad', `⚠️ ${x.name} concentra tropas contra você (declaração em ~${x.prep.left} mês(es)).`])); }
     if (!a.rtarget) alerts.push(['gold', '🔬 Nenhuma pesquisa em andamento.']); if (!a.projq && a.treasury > inc*14) alerts.push(['muted', '🏛️ Caixa folgado: considere um projeto nacional.']);
     const wars = Game.warsOf(a.id), pw = Game.power(a);
@@ -1641,7 +1642,7 @@ const UI = (function(){
     if (P.b.length){ h += `<h3>Construído</h3>`; P.b.forEach(t => { const d = BUILDINGS[t]; const lv = Game.blv(id, t); const uerr = Game.canUpgrade(a.id, id, t);
       h += `<div class="law" data-tipb="${t}"><div class="row"><div class="grow"><div class="n">${d.ico} ${d.n} <span class="gold small">${'▰'.repeat(lv)}${'▱'.repeat(3-lv)} nível ${lv}</span></div><div class="d">${d.d} · efeitos ×${LVL_MULT(lv)}${uerr&&lv<3?` <span class="muted">(${uerr})</span>`:''}</div></div>
         <div style="display:flex;flex-direction:column;gap:3px"><button class="small ${uerr?'':'good'}" data-a="upg" data-t="${t}" ${uerr?'disabled':''}>⬆ ${fmt(Game.upgradeCost(a,id,t))}</button><button class="small danger" data-a="demol" data-t="${t}">Demolir</button></div></div></div>`; }); }
-    ['eco','ind','mil','gov'].forEach(cat => {
+    ['eco','ind','mil','gov','civ'].forEach(cat => {
       h += `<h3>${BCAT[cat]}</h3>`;
       BUILD_ORDER.filter(t=>BUILDINGS[t].cat===cat).forEach(t => { const d = BUILDINGS[t]; const err = Game.canBuild(a.id,id,t); const cost = Game.buildCost(a,id,t);
         const mat = BMAT[t] ? ' · '+Object.entries(BMAT[t]).map(([r,q])=>`${RESOURCES[r].ico}${q}`).join(' ') : '';
@@ -1758,7 +1759,7 @@ const UI = (function(){
     const bs = a.bs, cnt = bs.cnt, f = S.bfilter;
     const provs = a.prov.slice().sort((x,y)=>G.prov[y].gdp-G.prov[x].gdp);
     let h = `<h2>🏗️ Construções de ${a.name}</h2>
-    <div class="row" style="flex-wrap:wrap">${['all','eco','ind','mil','gov'].map(k=>`<button class="small ${f===k?'primary':''}" data-bf="${k}">${k==='all'?'Todas':BCAT[k]}</button>`).join('')}<span class="grow"></span><button class="small" data-close="1">✖ Fechar</button></div>
+    <div class="row" style="flex-wrap:wrap">${['all','eco','ind','mil','gov','civ'].map(k=>`<button class="small ${f===k?'primary':''}" data-bf="${k}">${k==='all'?'Todas':BCAT[k]}</button>`).join('')}<span class="grow"></span><button class="small" data-close="1">✖ Fechar</button></div>
     <div class="chips" style="margin:8px 0">${BUILD_ORDER.filter(t=>cnt[t]&&(f==='all'||BUILDINGS[t].cat===f)).map(t=>`<span title="${BUILDINGS[t].d}">${BUILDINGS[t].ico} ${BUILDINGS[t].n}: ${cnt[t]}${BUILDINGS[t].lim?'/'+BUILDINGS[t].lim:''}</span>`).join('')||'<span>Nenhuma construção</span>'}</div>
     <div class="small muted">Efeitos nacionais: arrecadação +${(bs.inc*100).toFixed(1)}% · pesquisa +${(bs.tech*100).toFixed(0)}% · estabilidade +${bs.stab.toFixed(1)} · corrupção ${(bs.corr*100).toFixed(0)}% · crescimento +${(bs.grow*100).toFixed(2)}% · leis +${(bs.law*100).toFixed(0)}% · comércio +${(bs.trade*100).toFixed(0)}% · manutenção ${(bs.upk*100).toFixed(0)}%</div>
     <h3>Construção em massa</h3>
@@ -1961,7 +1962,7 @@ const UI = (function(){
   }
 
   /* ---------- menu e setup ---------- */
-  const APP_VER = 'v4.24';
+  const APP_VER = 'v4.25';
   function showMenu(){
     modalKind = 'menu';
     const am = Store.meta(0), card = (k, ico, t, d, key, cls) => `<button class="mcard ${cls||''}" data-mn="${k}"><span class="mi">${ico}</span><span class="mt">${t}<kbd>${key}</kbd></span><small>${d}</small></button>`;
@@ -2013,6 +2014,7 @@ const UI = (function(){
     else if (k==='help'){ modalKind='menu'; modal(helpHtml()); }
     else if (k==='auto'){ Store.load(0).then(ok => { if (ok){ afterLoad(); toast('Autosave carregado.'); } else toast('Falha ao carregar o autosave.'); }); }
     else if (k==='about'){ modalKind='menu'; modal(`<h2>✨ Novidades — ${APP_VER}</h2><div class="small" style="line-height:1.6"><ul>
+      <li><b>Construções civis</b> (hospital, escola, parque, centro cultural, moradia) que sobem a nota de qualidade, mod <b>Arsenal limitado</b> e <b>cargo flutuante</b> (interino × fortalecido).</li>
       <li><b>Modificadores de partida</b>, nêmesis dedicada, fase de mobilização antes das guerras, estações do ano, relevo, capitais no mapa, retratos de líderes e histórico de partidas.</li>
       <li><b>Coalizão mundial</b> contra quem domina demais, e economia com freios: teto de crescimento, ciclos de recessão, dinheiro parado perde valor.</li>
       <li><b>Programas nacionais:</b> espacial, guerra cibernética, armas biológicas, vigilância em massa e energia nuclear civil.</li>
