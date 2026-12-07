@@ -716,9 +716,14 @@ const UI = (function(){
     if (S.mode==='construcoes' && me && k>=4){
       ctx.font='12px "Segoe UI"';
       for (const pid of me.prov){ const P=G.prov[pid]; if(!P.b.length && !P.cq) continue; const x=sx(pid), y=sy(pid); if (x<-30||x>S.W+30||y<-20||y>S.H+20) continue;
-        const lst = P.b.slice(0,4); const w0 = lst.length*15 + (P.cq?15:0); let px = x - w0/2 + 7.5;
+        const lst = P.b.slice().sort((x,y) => (BUILDINGS[y].cat==='civ') - (BUILDINGS[x].cat==='civ')).slice(0,5); const w0 = lst.length*15 + (P.cq?15:0); let px = x - w0/2 + 7.5;
         lst.forEach(t => { drawGI(px, y+14, 14, 'b', t, GI_COL.build[BUILDINGS[t].cat]); px += 15; });
         if (P.cq){ drawGI(px, y+14, 14, 'b', P.cq.t, '#ffffff'); ctx.font='10px "Segoe UI"'; ctx.fillText('🚧', px+9, y+10); } }
+    }
+    if (S.mode!=='construcoes' && me && k>=3){ // construções civis sempre visíveis no zoom alto (só as suas)
+      for (const pid of me.prov){ const P=G.prov[pid]; const lst = P.b.filter(t => BUILDINGS[t].cat==='civ'); if (!lst.length) continue; const x=sx(pid), y=sy(pid); if (x<-30||x>S.W+30||y<-20||y>S.H+20) continue;
+        const w0 = Math.min(lst.length,4)*13; let px = x - w0/2 + 6.5; ctx.fillStyle='rgba(0,0,0,.45)'; ctx.beginPath(); ctx.roundRect(x-w0/2-2, y+7, w0+4, 15, 5); ctx.fill();
+        lst.slice(0,4).forEach(t => { drawGI(px, y+14.5, 12, 'b', t, GI_COL.build.civ); px += 13; }); }
     }
     if (S.mode==='recursos' && k>=3.5){
       ctx.font='13px "Segoe UI"';
@@ -1962,7 +1967,7 @@ const UI = (function(){
   }
 
   /* ---------- menu e setup ---------- */
-  const APP_VER = 'v4.27';
+  const APP_VER = 'v4.28';
   function showMenu(){
     modalKind = 'menu';
     const am = Store.meta(0), card = (k, ico, t, d, key, cls) => `<button class="mcard ${cls||''}" data-mn="${k}"><span class="mi">${ico}</span><span class="mt">${t}<kbd>${key}</kbd></span><small>${d}</small></button>`;
@@ -2014,6 +2019,7 @@ const UI = (function(){
     else if (k==='help'){ modalKind='menu'; modal(helpHtml()); }
     else if (k==='auto'){ Store.load(0).then(ok => { if (ok){ afterLoad(); toast('Autosave carregado.'); } else toast('Falha ao carregar o autosave.'); }); }
     else if (k==='about'){ modalKind='menu'; modal(`<h2>✨ Novidades — ${APP_VER}</h2><div class="small" style="line-height:1.6"><ul>
+      <li><b>Construções civis desde o início</b>: todo país começa com hospital, escola e outros prédios civis (mais nos ricos), e eles aparecem no mapa.</li>
       <li><b>Emojis restantes viraram ícones</b>: construções civis, 260 emojis ao todo (só as setas ➜ ⬅ ⬆ ficam como texto).</li>
       <li><b>Ícones em todos os eventos</b>: 94 eventos agora têm ícone próprio (game-icons.net) com cor por tema, e os emojis mais comuns viram ícones SVG automaticamente na interface.</li>
       <li><b>Construções civis</b> (hospital, escola, parque, centro cultural, moradia) que sobem a nota de qualidade, mod <b>Arsenal limitado</b> e <b>cargo flutuante</b> (interino × fortalecido).</li>

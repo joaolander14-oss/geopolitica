@@ -310,6 +310,13 @@ const Game = (function(){
       const n = (PM[pid].f&1) ? 2 : Math.min(2, Math.floor(rich*2.2 + rnd()*1.2));
       for (let i=0;i<n && P.b.length<slots;i++){ const t = chooseEco(pid, P); if (t) P.b.push(t); }
     });
+    // construções civis iniciais: todo país começa com algumas (mais nos ricos); a capital sempre tem hospital e escola
+    { const civ = BUILD_ORDER.filter(t => BUILDINGS[t].cat === 'civ'), cntC = {}, w = ['hospital','escola','parque','postosaude','saneamento','biblioteca','creche','moradia','transporte','reciclagem','defesacivil','cultura','acolhimento'];
+      const give = (pid, t) => { const Q = G.prov[pid]; if (!BUILDINGS[t] || Q.b.includes(t) || Q.b.length >= slotsOf(pid) || (BUILDINGS[t].lim && (cntC[t]||0) >= BUILDINGS[t].lim)) return false; Q.b.push(t); cntC[t] = (cntC[t]||0) + 1; return true; };
+      give(a.capP, 'hospital'); give(a.capP, 'escola');
+      const chance = .12 + rich*.5, order = pr.filter(p => p !== a.capP).sort(() => rnd() - .5);
+      order.forEach(pid => { if (rnd() < chance){ const t = w[Math.floor(Math.pow(rnd(), 1.6 + (1-rich)*.8) * (4 + Math.round(rich*(w.length-4))))]; give(pid, t) || give(pid, 'postosaude'); } });
+      if (rich > .5) give(a.capP, pick(['parque','cultura','biblioteca'])); }
     ['palacio'].concat(g.lib>=.3 ? ['parlamento'] : []).concat(['tribunal']).forEach(t => { if (cap.b.length < slotsOf(a.capP) && !cap.b.includes(t)) cap.b.push(t); });
     const coastal = pr.filter(p => isCoast(p)), r = rich*Math.min(1, a.tech/6);
     const hasC = coastal.length>0;
